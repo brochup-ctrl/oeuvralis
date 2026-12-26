@@ -29,7 +29,6 @@ export default function B2BModule({
     "Inventaire successoral préliminaire des œuvres conservées à la résidence d'Outremont."
   );
 
-  // New lot form state
   const [newArtist, setNewArtist] = useState("");
   const [newTitle, setNewTitle] = useState("");
   const [newMedium, setNewMedium] = useState("Huile sur toile");
@@ -157,19 +156,22 @@ export default function B2BModule({
   };
 
   return (
-    <section aria-labelledby={`${uid}-heading`} className="space-y-6">
-      <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+    <section aria-labelledby={`${uid}-heading`} className="space-y-8">
+      <div className="flex flex-col gap-4 border-b border-[var(--border)] pb-6 md:flex-row md:items-end md:justify-between">
         <div>
-          <h2 id={`${uid}-heading`} className="text-3xl font-semibold tracking-tight text-[#f4f1ea]">
+          <p className="gallery-eyebrow">
+            {lang === "fr" ? "Registre institutionnel & Successions" : "Institutional & Estate Ledger"}
+          </p>
+          <h2 id={`${uid}-heading`} className="mt-1 text-3xl font-medium tracking-tight text-[var(--ink)] sm:text-4xl">
             {t.heading}
           </h2>
-          <p className="mt-1 max-w-3xl text-sm text-[#9a958b]">{t.subtitle}</p>
+          <p className="mt-2 max-w-3xl text-sm text-[var(--ink-secondary)]">{t.subtitle}</p>
         </div>
         <button
           type="button"
           onClick={handleExportPdf}
           disabled={exportingPdf || items.length === 0}
-          className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#c9a86a] px-5 py-2.5 text-sm font-semibold text-[#0e1114] transition hover:bg-[#d8b87a] disabled:opacity-60"
+          className="inline-flex min-h-[48px] items-center justify-center gap-2 bg-[var(--ink)] px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--bg)] transition hover:bg-[var(--accent)] hover:text-white disabled:opacity-60"
         >
           <FileDown className="h-4 w-4" aria-hidden="true" />
           {exportingPdf ? t.exportingPdf : t.exportPdfBtn}
@@ -180,23 +182,23 @@ export default function B2BModule({
         <p
           role="status"
           aria-live="polite"
-          className="rounded-xl border border-[#c9a86a]/40 bg-[#1c232b] px-4 py-3 text-xs text-[#e0c794]"
+          className="border-l-2 border-[var(--accent)] bg-[var(--surface)] px-4 py-3 text-xs text-[var(--ink)]"
         >
           {statusMsg}
         </p>
       )}
 
       {/* Mandate Metadata */}
-      <div className="grid grid-cols-1 gap-4 rounded-2xl border border-[#28313b] bg-[#151a20] p-5 md:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 border border-[var(--border)] bg-[var(--surface)] p-6 md:grid-cols-2 lg:grid-cols-4">
         <div className="space-y-1.5">
-          <label htmlFor={`${uid}-type`} className="block text-xs font-medium text-[#9a958b]">
+          <label htmlFor={`${uid}-type`} className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink-muted)]">
             {t.mandateType}
           </label>
           <select
             id={`${uid}-type`}
             value={dossierType}
             onChange={(e) => setDossierType(e.target.value as "succession" | "assurance" | "partage")}
-            className="min-h-[44px] w-full rounded-lg border border-[#28313b] bg-[#1c232b] px-3 text-sm text-[#f4f1ea]"
+            className="min-h-[44px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
           >
             <option value="succession">{t.types.succession}</option>
             <option value="assurance">{t.types.assurance}</option>
@@ -205,7 +207,7 @@ export default function B2BModule({
         </div>
 
         <div className="space-y-1.5">
-          <label htmlFor={`${uid}-firm`} className="block text-xs font-medium text-[#9a958b]">
+          <label htmlFor={`${uid}-firm`} className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink-muted)]">
             {t.firmLabel}
           </label>
           <input
@@ -213,12 +215,12 @@ export default function B2BModule({
             type="text"
             value={firm}
             onChange={(e) => setFirm(e.target.value)}
-            className="min-h-[44px] w-full rounded-lg border border-[#28313b] bg-[#1c232b] px-3 text-sm text-[#f4f1ea]"
+            className="min-h-[44px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
           />
         </div>
 
         <div className="space-y-1.5">
-          <label htmlFor={`${uid}-officer`} className="block text-xs font-medium text-[#9a958b]">
+          <label htmlFor={`${uid}-officer`} className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink-muted)]">
             {t.officerLabel}
           </label>
           <input
@@ -226,12 +228,12 @@ export default function B2BModule({
             type="text"
             value={officer}
             onChange={(e) => setOfficer(e.target.value)}
-            className="min-h-[44px] w-full rounded-lg border border-[#28313b] bg-[#1c232b] px-3 text-sm text-[#f4f1ea]"
+            className="min-h-[44px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
           />
         </div>
 
         <div className="space-y-1.5">
-          <label htmlFor={`${uid}-ref`} className="block text-xs font-medium text-[#9a958b]">
+          <label htmlFor={`${uid}-ref`} className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink-muted)]">
             {t.refLabel}
           </label>
           <input
@@ -239,12 +241,12 @@ export default function B2BModule({
             type="text"
             value={refDossier}
             onChange={(e) => setRefDossier(e.target.value)}
-            className="min-h-[44px] w-full rounded-lg border border-[#28313b] bg-[#1c232b] px-3 text-sm text-[#f4f1ea]"
+            className="min-h-[44px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
           />
         </div>
 
         <div className="space-y-1.5 md:col-span-2 lg:col-span-4">
-          <label htmlFor={`${uid}-notes`} className="block text-xs font-medium text-[#9a958b]">
+          <label htmlFor={`${uid}-notes`} className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink-muted)]">
             {t.notesLabel}
           </label>
           <input
@@ -252,50 +254,56 @@ export default function B2BModule({
             type="text"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            className="min-h-[44px] w-full rounded-lg border border-[#28313b] bg-[#1c232b] px-3 text-sm text-[#f4f1ea]"
+            className="min-h-[44px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
           />
         </div>
       </div>
 
-      {/* Inventory Table */}
-      <div className="overflow-hidden rounded-2xl border border-[#28313b] bg-[#151a20]">
+      {/* Auction-House Ledger Table */}
+      <div className="overflow-hidden border border-[var(--border)] bg-[var(--surface)]">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-sm">
             <thead>
-              <tr className="border-b border-[#28313b] bg-[#1c232b] text-xs uppercase tracking-wider text-[#c9a86a]">
-                <th className="px-4 py-3">{t.table.ref}</th>
-                <th className="px-4 py-3">{t.table.work}</th>
-                <th className="px-4 py-3">{t.table.specs}</th>
-                <th className="px-4 py-3">{t.table.condition}</th>
-                <th className="px-4 py-3">{t.table.range}</th>
-                <th className="px-4 py-3 text-right">{t.table.action}</th>
+              <tr className="border-b border-[var(--border-strong)] bg-[var(--surface-subtle)] text-[11px] uppercase tracking-[0.14em] text-[var(--ink-secondary)]">
+                <th className="px-5 py-3.5 font-semibold">{t.table.ref}</th>
+                <th className="px-5 py-3.5 font-semibold">{t.table.work}</th>
+                <th className="px-5 py-3.5 font-semibold">{t.table.specs}</th>
+                <th className="px-5 py-3.5 font-semibold">{t.table.condition}</th>
+                <th className="px-5 py-3.5 font-semibold">{t.table.range}</th>
+                <th className="px-5 py-3.5 text-right font-semibold">{t.table.action}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#28313b]">
+            <tbody className="divide-y divide-[var(--border)]">
               {items.map((item) => (
-                <tr key={item.id} className="hover:bg-[#1a2129]">
-                  <td className="px-4 py-3.5 font-mono text-xs text-[#9a958b]">{item.reference}</td>
-                  <td className="px-4 py-3.5">
-                    <p className="font-semibold text-[#f4f1ea]">{item.artiste}</p>
-                    <p className="text-xs text-[#9a958b]">{item.titre}</p>
+                <tr key={item.id} className="transition hover:bg-[var(--surface-elevated)]">
+                  <td className="tabular-nums px-5 py-4 font-mono text-xs text-[var(--ink-muted)]">
+                    {item.reference}
                   </td>
-                  <td className="px-4 py-3.5 text-xs text-[#d6d0c4]">
+                  <td className="px-5 py-4">
+                    <p className="text-xs font-semibold uppercase tracking-[0.1em] text-[var(--ink)]">
+                      {item.artiste}
+                    </p>
+                    <p className="font-serif-display text-base italic text-[var(--ink-secondary)]">
+                      {item.titre}
+                    </p>
+                  </td>
+                  <td className="px-5 py-4 text-xs text-[var(--ink-secondary)]">
                     <p>{item.medium}</p>
-                    <p className="text-[#9a958b]">{item.dimensions}</p>
+                    <p className="text-[var(--ink-muted)]">{item.dimensions}</p>
                   </td>
-                  <td className="px-4 py-3.5 text-xs">
-                    <p className="text-[#d6d0c4]">{item.etat_physique}</p>
-                    <span className="mt-1 inline-block rounded bg-[#c9a86a]/15 px-2 py-0.5 font-semibold text-[#e0c794]">
+                  <td className="px-5 py-4 text-xs">
+                    <p className="text-[var(--ink-secondary)]">{item.etat_physique}</p>
+                    <span className="tabular-nums mt-1 inline-block bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent)]">
                       IA {item.indice_confiance}%
                     </span>
                   </td>
-                  <td className="px-4 py-3.5 font-medium text-[#e0c794]">
+                  <td className="tabular-nums px-5 py-4 font-semibold text-[var(--ink)]">
                     {formatCAD(item.estimation_min_cad, lang)} –{" "}
                     {formatCAD(item.estimation_max_cad, lang)}
                   </td>
-                  <td className="px-4 py-3.5 text-right">
+                  <td className="px-5 py-4 text-right">
                     {item.published_id ? (
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-950/30 px-3 py-1 text-xs font-medium text-emerald-300">
+                      <span className="inline-flex items-center gap-1.5 border border-emerald-600/40 bg-emerald-600/10 px-3 py-1 text-xs font-medium text-emerald-700">
                         <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                         {t.listedBadge}
                       </span>
@@ -304,7 +312,7 @@ export default function B2BModule({
                         type="button"
                         onClick={() => handlePublishToMarket(item)}
                         disabled={publishingId === item.id}
-                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#c9a86a]/60 bg-[#c9a86a]/15 px-3 py-1.5 text-xs font-semibold text-[#e0c794] transition hover:bg-[#c9a86a] hover:text-[#0e1114] disabled:opacity-50"
+                        className="inline-flex min-h-[38px] items-center gap-1.5 border border-[var(--ink)] bg-transparent px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--ink)] transition hover:bg-[var(--ink)] hover:text-[var(--bg)] disabled:opacity-50"
                       >
                         <Store className="h-3.5 w-3.5" aria-hidden="true" />
                         {t.listOnMarket}
@@ -317,12 +325,12 @@ export default function B2BModule({
           </table>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#28313b] bg-[#1a2028] px-5 py-3.5">
-          <span className="flex items-center gap-2 text-xs font-medium text-[#9a958b]">
-            <Building2 className="h-4 w-4 text-[#c9a86a]" aria-hidden="true" />
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-strong)] bg-[var(--surface-subtle)] px-5 py-4">
+          <span className="flex items-center gap-2 text-xs font-medium text-[var(--ink-secondary)]">
+            <Building2 className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
             {t.totalLabel} ({items.length} {items.length > 1 ? "lots" : "lot"})
           </span>
-          <span className="text-base font-semibold text-[#e0c794]">
+          <span className="tabular-nums text-lg font-semibold text-[var(--ink)]">
             {formatCAD(totalMin, lang)} – {formatCAD(totalMax, lang)}
           </span>
         </div>
@@ -331,12 +339,10 @@ export default function B2BModule({
       {/* Quick Add Lot Form */}
       <form
         onSubmit={handleAddLot}
-        className="grid grid-cols-1 gap-3 rounded-2xl border border-[#28313b] bg-[#151a20] p-5 sm:grid-cols-2 lg:grid-cols-7"
+        className="grid grid-cols-1 gap-3 border border-[var(--border)] bg-[var(--surface)] p-6 sm:grid-cols-2 lg:grid-cols-7"
       >
         <div className="sm:col-span-2 lg:col-span-7">
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-[#c9a86a]">
-            {t.addItemHeading}
-          </h3>
+          <h3 className="gallery-eyebrow">{t.addItemHeading}</h3>
         </div>
         <input
           type="text"
@@ -345,7 +351,7 @@ export default function B2BModule({
           onChange={(e) => setNewArtist(e.target.value)}
           placeholder={lang === "fr" ? "Artiste" : "Artist"}
           aria-label={lang === "fr" ? "Artiste" : "Artist"}
-          className="min-h-[44px] rounded-lg border border-[#28313b] bg-[#1c232b] px-3 text-sm text-[#f4f1ea]"
+          className="min-h-[44px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
         />
         <input
           type="text"
@@ -354,7 +360,7 @@ export default function B2BModule({
           onChange={(e) => setNewTitle(e.target.value)}
           placeholder={lang === "fr" ? "Titre de l'œuvre" : "Artwork title"}
           aria-label={lang === "fr" ? "Titre de l'œuvre" : "Artwork title"}
-          className="min-h-[44px] rounded-lg border border-[#28313b] bg-[#1c232b] px-3 text-sm text-[#f4f1ea]"
+          className="min-h-[44px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
         />
         <input
           type="text"
@@ -362,7 +368,7 @@ export default function B2BModule({
           onChange={(e) => setNewMedium(e.target.value)}
           placeholder={lang === "fr" ? "Médium" : "Medium"}
           aria-label={lang === "fr" ? "Médium" : "Medium"}
-          className="min-h-[44px] rounded-lg border border-[#28313b] bg-[#1c232b] px-3 text-sm text-[#f4f1ea]"
+          className="min-h-[44px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
         />
         <input
           type="text"
@@ -370,7 +376,7 @@ export default function B2BModule({
           onChange={(e) => setNewDims(e.target.value)}
           placeholder="76 × 61 cm"
           aria-label={lang === "fr" ? "Dimensions" : "Dimensions"}
-          className="min-h-[44px] rounded-lg border border-[#28313b] bg-[#1c232b] px-3 text-sm text-[#f4f1ea]"
+          className="min-h-[44px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
         />
         <input
           type="text"
@@ -379,7 +385,7 @@ export default function B2BModule({
           onChange={(e) => setNewMin(e.target.value)}
           placeholder="Min ($ CA)"
           aria-label="Min CAD"
-          className="min-h-[44px] rounded-lg border border-[#28313b] bg-[#1c232b] px-3 text-sm text-[#f4f1ea]"
+          className="tabular-nums min-h-[44px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
         />
         <input
           type="text"
@@ -388,11 +394,11 @@ export default function B2BModule({
           onChange={(e) => setNewMax(e.target.value)}
           placeholder="Max ($ CA)"
           aria-label="Max CAD"
-          className="min-h-[44px] rounded-lg border border-[#28313b] bg-[#1c232b] px-3 text-sm text-[#f4f1ea]"
+          className="tabular-nums min-h-[44px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
         />
         <button
           type="submit"
-          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#c9a86a] bg-[#1c232b] px-3 text-sm font-semibold text-[#e0c794] transition hover:bg-[#c9a86a] hover:text-[#0e1114]"
+          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 border border-[var(--ink)] bg-[var(--ink)] px-3 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--bg)] transition hover:bg-[var(--accent)] hover:border-[var(--accent)] hover:text-white"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
           {t.addItemBtn}

@@ -35,7 +35,7 @@ export default function WallSimulator({
   const [rotX, setRotX] = useState<number>(0);
   const [rotZ, setRotZ] = useState<number>(0);
   const [frameColor, setFrameColor] = useState<(typeof FRAME_KEYS)[number]>("#26211d");
-  const [wmOpacity, setWmOpacity] = useState<number>(20); // strictly 16..24%
+  const [wmOpacity, setWmOpacity] = useState<number>(20);
   const [embedMetadata, setEmbedMetadata] = useState<boolean>(true);
   const [purgeAfterRender, setPurgeAfterRender] = useState<boolean>(true);
 
@@ -130,7 +130,6 @@ export default function WallSimulator({
       form.append("artwork_image", artBlob, customArtFile?.name || "artwork.jpg");
       form.append("center_x", (posX / 100).toFixed(4));
       form.append("center_y", (posY / 100).toFixed(4));
-      // Convert visual scale (40..180%) to proportional width fraction (0.14..0.56)
       const serverScale = Math.max(0.12, Math.min(0.62, 0.28 * (scale / 100)));
       form.append("scale", serverScale.toFixed(4));
       form.append("rot_x_deg", String(rotX));
@@ -199,28 +198,29 @@ export default function WallSimulator({
   const opacityFraction = wmOpacity / 100;
 
   return (
-    <section aria-labelledby={`${uid}-heading`} className="space-y-6">
-      <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
+    <section aria-labelledby={`${uid}-heading`} className="space-y-8">
+      <div className="flex flex-col gap-3 border-b border-[var(--border)] pb-6 md:flex-row md:items-end md:justify-between">
         <div>
-          <h2 id={`${uid}-heading`} className="text-3xl font-semibold tracking-tight text-[#f4f1ea]">
+          <p className="gallery-eyebrow">
+            {lang === "fr" ? "Studio d'accrochage virtuel" : "Virtual Hanging Studio"}
+          </p>
+          <h2 id={`${uid}-heading`} className="mt-1 text-3xl font-medium tracking-tight text-[var(--ink)] sm:text-4xl">
             {t.heading}
           </h2>
-          <p className="mt-1 max-w-3xl text-sm text-[#9a958b]">{t.subtitle}</p>
+          <p className="mt-2 max-w-3xl text-sm text-[var(--ink-secondary)]">{t.subtitle}</p>
         </div>
-        <div className="inline-flex items-center gap-2 rounded-full border border-[#c9a86a]/40 bg-[#151a20] px-3.5 py-1.5 text-xs font-medium text-[#e0c794]">
-          <ShieldCheck className="h-4 w-4 text-[#c9a86a]" aria-hidden="true" />
-          <span>SIMULATION • EXIF/XMP • Loi 25</span>
+        <div className="inline-flex items-center gap-2 border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink)]">
+          <ShieldCheck className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+          <span>SIMULATION · EXIF/XMP · Loi 25</span>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[360px_1fr]">
-        {/* Controls Sidebar */}
-        <aside className="space-y-5 rounded-2xl border border-[#28313b] bg-[#151a20] p-5">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[340px_1fr]">
+        {/* Architectural Control Rail */}
+        <aside className="space-y-6 border border-[var(--border)] bg-[var(--surface)] p-6">
           {/* Step 1: Room */}
-          <div className="space-y-2.5">
-            <h3 className="text-sm font-semibold uppercase tracking-wider text-[#c9a86a]">
-              {t.step1}
-            </h3>
+          <div className="space-y-3">
+            <h3 className="gallery-eyebrow">{t.step1}</h3>
             <input
               ref={roomInputRef}
               id={`${uid}-room`}
@@ -230,40 +230,36 @@ export default function WallSimulator({
               onChange={handleRoomFileChange}
               className="sr-only"
             />
-            <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={requestRoomUpload}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ink)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
+            >
+              <Upload className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+              {t.uploadRoom}
+            </button>
+            {roomFile && (
               <button
                 type="button"
-                onClick={requestRoomUpload}
-                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[#c9a86a]/50 bg-[#1c232b] px-3 py-2 text-sm font-medium text-[#f4f1ea] transition hover:border-[#c9a86a] hover:bg-[#232c36]"
+                onClick={() => {
+                  setRoomFile(null);
+                  setRoomSrc("/images/room-montreal.jpg");
+                }}
+                className="text-left text-xs font-medium text-[var(--accent)] underline underline-offset-4"
               >
-                <Upload className="h-4 w-4 text-[#c9a86a]" aria-hidden="true" />
-                {t.uploadRoom}
+                {t.useDefaultRoom}
               </button>
-              {roomFile && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRoomFile(null);
-                    setRoomSrc("/images/room-montreal.jpg");
-                  }}
-                  className="text-left text-xs text-[#c9a86a] underline underline-offset-4 hover:text-[#e0c794]"
-                >
-                  {t.useDefaultRoom}
-                </button>
-              )}
-            </div>
-            <p className="flex items-center gap-1.5 text-xs text-[#9a958b]">
-              <Lock className="h-3.5 w-3.5 shrink-0 text-[#c9a86a]" aria-hidden="true" />
+            )}
+            <p className="flex items-center gap-1.5 text-[11px] text-[var(--ink-muted)]">
+              <Lock className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
               {t.loi25Note}
             </p>
           </div>
 
           {/* Step 2: Artwork */}
-          <div className="space-y-2.5 border-t border-[#28313b] pt-4">
-            <h3 className="text-sm font-semibold uppercase tracking-wider text-[#c9a86a]">
-              {t.step2}
-            </h3>
-            <label htmlFor={`${uid}-art-select`} className="block text-xs text-[#9a958b]">
+          <div className="space-y-2.5 border-t border-[var(--border)] pt-5">
+            <h3 className="gallery-eyebrow">{t.step2}</h3>
+            <label htmlFor={`${uid}-art-select`} className="block text-xs text-[var(--ink-muted)]">
               {lang === "fr" ? "Catalogue Oeuvralis" : "Oeuvralis Catalogue"}
             </label>
             <select
@@ -273,7 +269,7 @@ export default function WallSimulator({
                 const found = artworks.find((a) => a.id === e.target.value);
                 if (found) onSelectArtwork(found);
               }}
-              className="min-h-[44px] w-full rounded-lg border border-[#28313b] bg-[#1c232b] px-3 py-2 text-sm text-[#f4f1ea]"
+              className="min-h-[44px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 py-2 text-sm text-[var(--ink)]"
             >
               {artworks.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -282,10 +278,7 @@ export default function WallSimulator({
               ))}
             </select>
 
-            <label
-              htmlFor={`${uid}-custom-art`}
-              className="block pt-1 text-xs text-[#9a958b]"
-            >
+            <label htmlFor={`${uid}-custom-art`} className="block pt-1 text-xs text-[var(--ink-muted)]">
               {t.uploadArt}
             </label>
             <input
@@ -293,20 +286,18 @@ export default function WallSimulator({
               type="file"
               accept="image/*"
               onChange={handleArtFileChange}
-              className="w-full rounded-lg border border-[#28313b] bg-[#1c232b] p-2 text-xs text-[#9a958b] file:mr-3 file:rounded-md file:border-0 file:bg-[#c9a86a]/20 file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-[#e0c794]"
+              className="w-full border border-[var(--border)] bg-[var(--surface-elevated)] p-2 text-xs text-[var(--ink-muted)] file:mr-3 file:border-0 file:bg-[var(--accent-soft)] file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-[var(--accent)]"
             />
           </div>
 
           {/* Step 3: 3D Adjustments */}
-          <div className="space-y-3 border-t border-[#28313b] pt-4">
-            <h3 className="text-sm font-semibold uppercase tracking-wider text-[#c9a86a]">
-              {t.step3}
-            </h3>
+          <div className="space-y-3 border-t border-[var(--border)] pt-5">
+            <h3 className="gallery-eyebrow">{t.step3}</h3>
 
             <div>
-              <label htmlFor={`${uid}-scale`} className="flex justify-between text-xs text-[#9a958b]">
+              <label htmlFor={`${uid}-scale`} className="flex justify-between text-xs text-[var(--ink-secondary)]">
                 <span>{t.scale}</span>
-                <span className="font-mono text-[#f4f1ea]">{scale}%</span>
+                <span className="tabular-nums font-medium text-[var(--ink)]">{scale}%</span>
               </label>
               <input
                 id={`${uid}-scale`}
@@ -320,9 +311,9 @@ export default function WallSimulator({
             </div>
 
             <div>
-              <label htmlFor={`${uid}-roty`} className="flex justify-between text-xs text-[#9a958b]">
+              <label htmlFor={`${uid}-roty`} className="flex justify-between text-xs text-[var(--ink-secondary)]">
                 <span>{t.rotY}</span>
-                <span className="font-mono text-[#f4f1ea]">{rotY}°</span>
+                <span className="tabular-nums font-medium text-[var(--ink)]">{rotY}°</span>
               </label>
               <input
                 id={`${uid}-roty`}
@@ -336,9 +327,9 @@ export default function WallSimulator({
             </div>
 
             <div>
-              <label htmlFor={`${uid}-rotx`} className="flex justify-between text-xs text-[#9a958b]">
+              <label htmlFor={`${uid}-rotx`} className="flex justify-between text-xs text-[var(--ink-secondary)]">
                 <span>{t.rotX}</span>
-                <span className="font-mono text-[#f4f1ea]">{rotX}°</span>
+                <span className="tabular-nums font-medium text-[var(--ink)]">{rotX}°</span>
               </label>
               <input
                 id={`${uid}-rotx`}
@@ -352,9 +343,9 @@ export default function WallSimulator({
             </div>
 
             <div>
-              <label htmlFor={`${uid}-rotz`} className="flex justify-between text-xs text-[#9a958b]">
+              <label htmlFor={`${uid}-rotz`} className="flex justify-between text-xs text-[var(--ink-secondary)]">
                 <span>{t.rotZ}</span>
-                <span className="font-mono text-[#f4f1ea]">{rotZ}°</span>
+                <span className="tabular-nums font-medium text-[var(--ink)]">{rotZ}°</span>
               </label>
               <input
                 id={`${uid}-rotz`}
@@ -368,15 +359,15 @@ export default function WallSimulator({
             </div>
 
             <fieldset>
-              <legend className="mb-1.5 text-xs text-[#9a958b]">{t.frame}</legend>
+              <legend className="mb-2 text-xs text-[var(--ink-secondary)]">{t.frame}</legend>
               <div className="grid grid-cols-2 gap-2">
                 {FRAME_KEYS.map((hex) => (
                   <label
                     key={hex}
-                    className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-xs transition ${
+                    className={`flex cursor-pointer items-center gap-2 border px-2.5 py-2 text-xs transition ${
                       frameColor === hex
-                        ? "border-[#c9a86a] bg-[#232c36] text-[#f4f1ea]"
-                        : "border-[#28313b] bg-[#1c232b] text-[#9a958b]"
+                        ? "border-[var(--ink)] bg-[var(--surface-subtle)] font-semibold text-[var(--ink)]"
+                        : "border-[var(--border)] bg-transparent text-[var(--ink-secondary)] hover:border-[var(--border-strong)]"
                     }`}
                   >
                     <input
@@ -388,7 +379,7 @@ export default function WallSimulator({
                       className="sr-only"
                     />
                     <span
-                      className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/25"
+                      className="h-3.5 w-3.5 shrink-0 rounded-full border border-black/20"
                       style={{ backgroundColor: hex }}
                       aria-hidden="true"
                     />
@@ -400,15 +391,13 @@ export default function WallSimulator({
           </div>
 
           {/* Step 4: Protection & Export */}
-          <div className="space-y-3 border-t border-[#28313b] pt-4">
-            <h3 className="text-sm font-semibold uppercase tracking-wider text-[#c9a86a]">
-              {t.step4}
-            </h3>
+          <div className="space-y-3 border-t border-[var(--border)] pt-5">
+            <h3 className="gallery-eyebrow">{t.step4}</h3>
 
             <div>
-              <label htmlFor={`${uid}-wm`} className="flex justify-between text-xs text-[#9a958b]">
+              <label htmlFor={`${uid}-wm`} className="flex justify-between text-xs text-[var(--ink-secondary)]">
                 <span>{t.watermarkOpacity}</span>
-                <span className="font-mono text-[#f4f1ea]">{wmOpacity}%</span>
+                <span className="tabular-nums font-medium text-[var(--ink)]">{wmOpacity}%</span>
               </label>
               <input
                 id={`${uid}-wm`}
@@ -421,22 +410,22 @@ export default function WallSimulator({
               />
             </div>
 
-            <label className="flex cursor-pointer items-start gap-2.5 text-xs text-[#d6d0c4]">
+            <label className="flex cursor-pointer items-start gap-2.5 text-xs text-[var(--ink-secondary)]">
               <input
                 type="checkbox"
                 checked={embedMetadata}
                 onChange={(e) => setEmbedMetadata(e.target.checked)}
-                className="mt-0.5 h-4 w-4 accent-[#c9a86a]"
+                className="mt-0.5 h-4 w-4"
               />
               <span>{t.exifToggle}</span>
             </label>
 
-            <label className="flex cursor-pointer items-start gap-2.5 text-xs text-[#d6d0c4]">
+            <label className="flex cursor-pointer items-start gap-2.5 text-xs text-[var(--ink-secondary)]">
               <input
                 type="checkbox"
                 checked={purgeAfterRender}
                 onChange={(e) => setPurgeAfterRender(e.target.checked)}
-                className="mt-0.5 h-4 w-4 accent-[#c9a86a]"
+                className="mt-0.5 h-4 w-4"
               />
               <span>{t.purgeToggle}</span>
             </label>
@@ -445,7 +434,7 @@ export default function WallSimulator({
               type="button"
               onClick={handleServerExport}
               disabled={exporting}
-              className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-[#c9a86a] px-4 py-2.5 text-sm font-semibold text-[#0e1114] transition hover:bg-[#d8b87a] disabled:opacity-60"
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 bg-[var(--ink)] px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--bg)] transition hover:bg-[var(--accent)] hover:text-white disabled:opacity-60"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
               {exporting ? t.exporting : t.exportServerBtn}
@@ -454,7 +443,7 @@ export default function WallSimulator({
             <button
               type="button"
               onClick={handleReset}
-              className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg border border-[#28313b] bg-[#1c232b] px-4 py-2 text-xs font-medium text-[#d6d0c4] transition hover:border-[#3d4b5b]"
+              className="flex min-h-[42px] w-full items-center justify-center gap-2 border border-[var(--border)] bg-transparent px-4 py-2 text-xs font-medium text-[var(--ink-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               {t.resetBtn}
@@ -464,7 +453,7 @@ export default function WallSimulator({
               <p
                 role="status"
                 aria-live="polite"
-                className="rounded-lg border border-[#c9a86a]/40 bg-[#1c232b] p-2.5 text-xs text-[#e0c794]"
+                className="border border-[var(--accent)] bg-[var(--accent-soft)] p-3 text-xs text-[var(--ink)]"
               >
                 {statusMessage}
               </p>
@@ -472,15 +461,21 @@ export default function WallSimulator({
           </div>
         </aside>
 
-        {/* 3D Interactive Stage */}
-        <div className="flex flex-col gap-3 rounded-2xl border border-[#28313b] bg-[#151a20] p-4">
+        {/* Dedicated Dark Architectural Studio Canvas for accurate color judgment */}
+        <div className="flex flex-col gap-3 border border-[var(--border)] bg-[#14171b] p-4 sm:p-5 text-[#f3efe8]">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] uppercase tracking-[0.14em] text-[#a5a096]">
+            <span>
+              {selectedArtwork.artiste} — <em className="normal-case font-serif-display text-sm text-[#f3efe8]">{selectedArtwork.titre}</em>
+            </span>
+            <span className="tabular-nums">{selectedArtwork.dimensions_cm}</span>
+          </div>
+
           <div
             ref={stageRef}
             onContextMenu={(e) => e.preventDefault()}
-            className="relative aspect-[16/10] w-full select-none overflow-hidden rounded-xl bg-[#111519] touch-none"
+            className="relative aspect-[16/10] w-full select-none overflow-hidden bg-[#0c0e11] touch-none"
             style={{ perspective: "1100px" }}
           >
-            {/* Room background */}
             <img
               src={roomSrc}
               alt={lang === "fr" ? "Photo de la pièce" : "Room photo"}
@@ -488,7 +483,6 @@ export default function WallSimulator({
               className="pointer-events-none absolute inset-0 h-full w-full object-cover"
             />
 
-            {/* Draggable 3D artwork */}
             <div
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
@@ -496,9 +490,7 @@ export default function WallSimulator({
               onPointerCancel={handlePointerUp}
               role="application"
               aria-label={
-                lang === "fr"
-                  ? "Œuvre déplaçable sur le mur"
-                  : "Draggable artwork on the wall"
+                lang === "fr" ? "Œuvre déplaçable sur le mur" : "Draggable artwork on the wall"
               }
               className="absolute z-10 cursor-grab active:cursor-grabbing"
               style={{
@@ -509,11 +501,11 @@ export default function WallSimulator({
               }}
             >
               <div
-                className="rounded-[2px] p-2.5 transition-shadow"
+                className="p-2.5 transition-shadow"
                 style={{
                   backgroundColor: frameColor,
                   transform: `rotateY(${rotY}deg) rotateX(${rotX}deg) rotateZ(${rotZ}deg)`,
-                  boxShadow: "12px 22px 34px rgba(0, 0, 0, 0.52)",
+                  boxShadow: "14px 24px 38px rgba(0, 0, 0, 0.52)",
                 }}
               >
                 <img
@@ -526,10 +518,7 @@ export default function WallSimulator({
             </div>
 
             {/* Diagonal transparent SIMULATION watermark overlay */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 z-20 overflow-hidden"
-            >
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
               <div
                 className="absolute -left-1/2 -top-1/2 grid h-[200%] w-[200%] grid-cols-6 grid-rows-8 place-items-center"
                 style={{ transform: "rotate(-28deg)" }}
@@ -549,16 +538,15 @@ export default function WallSimulator({
               </div>
             </div>
 
-            {/* Corner badge */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute bottom-3.5 right-3.5 z-30 rounded-md bg-[#0f172a]/80 px-3 py-1.5 text-[11px] font-bold tracking-[0.14em] text-white/90"
+              className="pointer-events-none absolute bottom-3.5 right-3.5 z-30 bg-[#0c0e11]/80 px-3 py-1.5 text-[10px] font-bold tracking-[0.16em] text-white/90"
             >
               OEUVRALIS • SIMULATION
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#9a958b]">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#9b968c]">
             <span className="flex items-center gap-1.5">
               <Sparkles className="h-3.5 w-3.5 text-[#c9a86a]" aria-hidden="true" />
               {t.dragHint}
@@ -568,21 +556,21 @@ export default function WallSimulator({
         </div>
       </div>
 
-      {/* Native <dialog> for Quebec Law 25 consent before room upload */}
+      {/* Native <dialog> for Quebec Law 25 consent */}
       <dialog ref={consentDialogRef} aria-labelledby={`${uid}-consent-title`}>
-        <div className="p-6 space-y-4">
-          <div className="flex items-center gap-2.5 text-[#c9a86a]">
-            <Lock className="h-5 w-5" aria-hidden="true" />
-            <h1 id={`${uid}-consent-title`} className="text-2xl font-semibold text-[#f4f1ea]">
+        <div className="p-6 sm:p-8 space-y-5">
+          <div>
+            <p className="gallery-eyebrow">Québec · Loi 25</p>
+            <h1 id={`${uid}-consent-title`} className="mt-1 text-2xl font-semibold text-[var(--ink)]">
               {t.consentModalTitle}
             </h1>
           </div>
-          <p className="text-sm leading-relaxed text-[#d6d0c4]">{t.consentModalBody}</p>
+          <p className="text-sm leading-relaxed text-[var(--ink-secondary)]">{t.consentModalBody}</p>
           <div className="flex flex-wrap justify-end gap-3 pt-2">
             <button
               type="button"
               onClick={() => consentDialogRef.current?.close()}
-              className="min-h-[44px] rounded-lg border border-[#28313b] bg-[#1c232b] px-4 py-2 text-sm font-medium text-[#d6d0c4] hover:border-[#3d4b5b]"
+              className="min-h-[44px] border border-[var(--border-strong)] bg-transparent px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ink)]"
             >
               {t.consentCancel}
             </button>
@@ -590,7 +578,7 @@ export default function WallSimulator({
               type="button"
               autoFocus
               onClick={handleConsentConfirm}
-              className="min-h-[44px] rounded-lg bg-[#c9a86a] px-4 py-2 text-sm font-semibold text-[#0e1114] hover:bg-[#d8b87a]"
+              className="min-h-[44px] bg-[var(--ink)] px-5 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--bg)] hover:bg-[var(--accent)] hover:text-white"
             >
               {t.consentConfirm}
             </button>

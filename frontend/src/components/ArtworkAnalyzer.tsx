@@ -91,36 +91,39 @@ export default function ArtworkAnalyzer({ lang, onAddToB2B }: ArtworkAnalyzerPro
   };
 
   return (
-    <section aria-labelledby={`${uid}-heading`} className="space-y-6">
-      <div>
-        <h2 id={`${uid}-heading`} className="text-3xl font-semibold tracking-tight text-[#f4f1ea]">
+    <section aria-labelledby={`${uid}-heading`} className="space-y-8">
+      <div className="border-b border-[var(--border)] pb-6">
+        <p className="gallery-eyebrow">
+          {lang === "fr" ? "Expertise assistée par Gemini Vision" : "Gemini Vision Assisted Appraisal"}
+        </p>
+        <h2 id={`${uid}-heading`} className="mt-1 text-3xl font-medium tracking-tight text-[var(--ink)] sm:text-4xl">
           {t.heading}
         </h2>
-        <p className="mt-1 max-w-3xl text-sm text-[#9a958b]">{t.subtitle}</p>
+        <p className="mt-2 max-w-3xl text-sm text-[var(--ink-secondary)]">{t.subtitle}</p>
       </div>
 
       {/* Mandatory Legal Disclaimer Banner */}
       <div
         role="note"
-        className="flex items-start gap-3 rounded-xl border border-[#c9a86a]/40 bg-[#1a1f26] p-4 text-xs leading-relaxed text-[#e0c794]"
+        className="flex items-start gap-3 border-l-2 border-[var(--accent)] bg-[var(--surface)] px-5 py-4 text-xs leading-relaxed"
       >
-        <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-[#c9a86a]" aria-hidden="true" />
+        <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
         <div>
-          <p className="font-semibold uppercase tracking-wider text-[#f4f1ea]">{t.legalTitle}</p>
-          <p className="mt-1 text-[#d6d0c4]">{t.legalDefault}</p>
+          <p className="font-semibold uppercase tracking-[0.14em] text-[var(--ink)]">{t.legalTitle}</p>
+          <p className="mt-1 text-[var(--ink-secondary)]">{t.legalDefault}</p>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[400px_1fr]">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[400px_1fr]">
         {/* Upload Form */}
         <form
           onSubmit={handleSubmit}
           aria-labelledby={`${uid}-heading`}
-          className="space-y-4 rounded-2xl border border-[#28313b] bg-[#151a20] p-5"
+          className="space-y-5 border border-[var(--border)] bg-[var(--surface)] p-6"
         >
           <div className="space-y-1.5">
-            <label htmlFor={`${uid}-front`} className="block text-sm font-medium text-[#f4f1ea]">
-              {t.frontLabel} <span aria-hidden="true" className="text-[#c9a86a]">*</span>
+            <label htmlFor={`${uid}-front`} className="block text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ink)]">
+              {t.frontLabel} <span aria-hidden="true" className="text-[var(--accent)]">*</span>
             </label>
             <input
               id={`${uid}-front`}
@@ -129,10 +132,10 @@ export default function ArtworkAnalyzer({ lang, onAddToB2B }: ArtworkAnalyzerPro
               accept="image/*"
               required
               onChange={handleFrontChange}
-              className="w-full rounded-lg border border-[#28313b] bg-[#1c232b] p-2.5 text-xs text-[#9a958b] file:mr-3 file:rounded-md file:border-0 file:bg-[#c9a86a] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#0e1114]"
+              className="w-full border border-[var(--border)] bg-[var(--surface-elevated)] p-2.5 text-xs text-[var(--ink-muted)] file:mr-3 file:border-0 file:bg-[var(--ink)] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[var(--bg)]"
             />
             {frontPreview && (
-              <div className="mt-2 overflow-hidden rounded-lg border border-[#28313b] bg-[#0e1114]">
+              <div className="mt-3 border border-[var(--border)] bg-[var(--surface-subtle)] p-2">
                 <img
                   src={frontPreview}
                   alt={lang === "fr" ? "Aperçu recto" : "Front preview"}
@@ -143,7 +146,7 @@ export default function ArtworkAnalyzer({ lang, onAddToB2B }: ArtworkAnalyzerPro
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor={`${uid}-back`} className="block text-sm font-medium text-[#f4f1ea]">
+            <label htmlFor={`${uid}-back`} className="block text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ink)]">
               {t.backLabel}
             </label>
             <input
@@ -152,12 +155,12 @@ export default function ArtworkAnalyzer({ lang, onAddToB2B }: ArtworkAnalyzerPro
               type="file"
               accept="image/*"
               onChange={(e) => setBackFile(e.target.files?.[0] || null)}
-              className="w-full rounded-lg border border-[#28313b] bg-[#1c232b] p-2.5 text-xs text-[#9a958b] file:mr-3 file:rounded-md file:border-0 file:bg-[#28313b] file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-[#f4f1ea]"
+              className="w-full border border-[var(--border)] bg-[var(--surface-elevated)] p-2.5 text-xs text-[var(--ink-muted)] file:mr-3 file:border-0 file:bg-[var(--surface-subtle)] file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-[var(--ink)]"
             />
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor={`${uid}-hint`} className="block text-sm font-medium text-[#f4f1ea]">
+            <label htmlFor={`${uid}-hint`} className="block text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ink)]">
               {t.artistHintLabel}
             </label>
             <input
@@ -167,12 +170,12 @@ export default function ArtworkAnalyzer({ lang, onAddToB2B }: ArtworkAnalyzerPro
               value={artistHint}
               onChange={(e) => setArtistHint(e.target.value)}
               placeholder={t.artistHintPlaceholder}
-              className="min-h-[44px] w-full rounded-lg border border-[#28313b] bg-[#1c232b] px-3 py-2 text-sm text-[#f4f1ea] placeholder:text-[#6e747d]"
+              className="min-h-[44px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 py-2 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)]"
             />
           </div>
 
           {error && (
-            <p role="alert" className="rounded-lg border border-red-500/40 bg-red-950/30 p-3 text-xs text-red-200">
+            <p role="alert" className="border border-red-500/50 bg-red-500/10 p-3 text-xs text-red-600">
               {error}
             </p>
           )}
@@ -180,7 +183,7 @@ export default function ArtworkAnalyzer({ lang, onAddToB2B }: ArtworkAnalyzerPro
           <button
             type="submit"
             disabled={loading}
-            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-[#c9a86a] px-4 py-2.5 text-sm font-semibold text-[#0e1114] transition hover:bg-[#d8b87a] disabled:opacity-60"
+            className="flex min-h-[48px] w-full items-center justify-center gap-2 bg-[var(--ink)] px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--bg)] transition hover:bg-[var(--accent)] hover:text-white disabled:opacity-60"
           >
             <ScanSearch className="h-4 w-4" aria-hidden="true" />
             {loading ? t.analyzing : t.analyzeBtn}
@@ -188,86 +191,81 @@ export default function ArtworkAnalyzer({ lang, onAddToB2B }: ArtworkAnalyzerPro
         </form>
 
         {/* Structured Result Panel */}
-        <div className="rounded-2xl border border-[#28313b] bg-[#151a20] p-6">
+        <div className="border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8">
           {!result ? (
-            <div className="flex h-full min-h-[320px] flex-col items-center justify-center text-center text-[#9a958b]">
-              <Sparkles className="mb-3 h-10 w-10 text-[#c9a86a]/60" aria-hidden="true" />
-              <p className="max-w-md text-sm">
+            <div className="flex h-full min-h-[340px] flex-col items-center justify-center text-center text-[var(--ink-muted)]">
+              <Sparkles className="mb-3 h-9 w-9 text-[var(--accent)]/60" aria-hidden="true" />
+              <p className="max-w-md text-sm leading-relaxed">
                 {lang === "fr"
-                  ? "Importez une photo de tableau pour obtenir un rapport JSON structuré (OCR des signatures, médium, état physique, indice de confiance et estimation en $ CA)."
-                  : "Upload an artwork photo to receive a structured JSON report (signature OCR, medium, physical condition, confidence index, and CAD estimate)."}
+                  ? "Importez une photo de tableau (recto/verso) pour générer un rapport d'analyse préliminaire structuré — les métadonnées EXIF/GPS sont supprimées automatiquement."
+                  : "Upload an artwork photo (front/verso) to generate a structured preliminary appraisal report — EXIF/GPS metadata is stripped automatically."}
               </p>
             </div>
           ) : (
-            <div className="space-y-5" aria-live="polite">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#28313b] pb-4">
+            <div className="space-y-6" aria-live="polite">
+              <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-[var(--border)] pb-5">
                 <div>
-                  <span className="text-xs font-semibold uppercase tracking-widest text-[#c9a86a]">
+                  <span className="gallery-eyebrow">
                     {result.mode === "live"
                       ? `Gemini Vision (${result.model || "gemini-helium"})`
                       : "Mode Démo"}
                   </span>
-                  <h3 className="mt-0.5 text-2xl font-semibold text-[#f4f1ea]">
-                    {result.artiste_detecte} — {result.titre}
+                  <h3 className="mt-1 font-serif-display text-3xl text-[var(--ink)]">
+                    {result.artiste_detecte} — <span className="italic">{result.titre}</span>
                   </h3>
                 </div>
 
                 <div className="text-right">
-                  <span className="block text-xs text-[#9a958b]">{t.fields.confidence}</span>
-                  <span className="text-2xl font-bold text-[#c9a86a]">
+                  <span className="block text-[10px] uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+                    {t.fields.confidence}
+                  </span>
+                  <span className="tabular-nums text-3xl font-semibold text-[var(--accent)]">
                     {result.indice_confiance}%
                   </span>
                 </div>
               </div>
 
-              {/* Human appraisal flag */}
               <div
-                className={`flex items-center gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium ${
+                className={`flex items-center gap-2.5 border px-4 py-3 text-xs font-medium ${
                   result.validation_humaine_requise
-                    ? "border-amber-500/50 bg-amber-950/30 text-amber-200"
-                    : "border-emerald-500/40 bg-emerald-950/25 text-emerald-200"
+                    ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--ink)]"
+                    : "border-emerald-600/40 bg-emerald-600/10 text-[var(--ink)]"
                 }`}
               >
                 {result.validation_humaine_requise ? (
-                  <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
                 ) : (
-                  <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
                 )}
-                <span>
-                  {result.validation_humaine_requise ? t.humanRequired : t.humanOptional}
-                </span>
+                <span>{result.validation_humaine_requise ? t.humanRequired : t.humanOptional}</span>
               </div>
 
               <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="rounded-xl border border-[#28313b] bg-[#1c232b] p-3.5">
-                  <dt className="text-xs text-[#9a958b]">{t.fields.medium}</dt>
-                  <dd className="mt-1 text-sm font-medium text-[#f4f1ea]">{result.medium}</dd>
+                <div className="border border-[var(--border)] bg-[var(--surface-elevated)] p-4">
+                  <dt className="text-[11px] uppercase tracking-[0.12em] text-[var(--ink-muted)]">{t.fields.medium}</dt>
+                  <dd className="mt-1 text-sm font-medium text-[var(--ink)]">{result.medium}</dd>
                 </div>
-                <div className="rounded-xl border border-[#28313b] bg-[#1c232b] p-3.5">
-                  <dt className="text-xs text-[#9a958b]">{t.fields.dimensions}</dt>
-                  <dd className="mt-1 text-sm font-medium text-[#f4f1ea]">
-                    {result.dimensions_estimees}
-                  </dd>
+                <div className="border border-[var(--border)] bg-[var(--surface-elevated)] p-4">
+                  <dt className="text-[11px] uppercase tracking-[0.12em] text-[var(--ink-muted)]">{t.fields.dimensions}</dt>
+                  <dd className="mt-1 text-sm font-medium text-[var(--ink)]">{result.dimensions_estimees}</dd>
                 </div>
-                <div className="rounded-xl border border-[#28313b] bg-[#1c232b] p-3.5">
-                  <dt className="text-xs text-[#9a958b]">{t.fields.priceRange}</dt>
-                  <dd className="mt-1 text-base font-semibold text-[#e0c794]">
+                <div className="border border-[var(--border)] bg-[var(--surface-elevated)] p-4">
+                  <dt className="text-[11px] uppercase tracking-[0.12em] text-[var(--ink-muted)]">{t.fields.priceRange}</dt>
+                  <dd className="tabular-nums mt-1 text-lg font-semibold text-[var(--accent)]">
                     {formatCAD(result.fourchette_prix_cad.min, lang)} –{" "}
                     {formatCAD(result.fourchette_prix_cad.max, lang)}
                   </dd>
                 </div>
-                <div className="rounded-xl border border-[#28313b] bg-[#1c232b] p-3.5">
-                  <dt className="text-xs text-[#9a958b]">{t.fields.condition}</dt>
-                  <dd className="mt-1 text-sm text-[#f4f1ea]">{result.etat_physique}</dd>
+                <div className="border border-[var(--border)] bg-[var(--surface-elevated)] p-4">
+                  <dt className="text-[11px] uppercase tracking-[0.12em] text-[var(--ink-muted)]">{t.fields.condition}</dt>
+                  <dd className="mt-1 text-sm text-[var(--ink)]">{result.etat_physique}</dd>
                 </div>
               </dl>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="rounded-xl border border-[#28313b] bg-[#1c232b] p-3.5">
-                  <h4 className="text-xs font-semibold uppercase tracking-wider text-[#c9a86a]">
-                    {t.fields.ocr}
-                  </h4>
-                  <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-[#d6d0c4]">
+                <div className="border border-[var(--border)] bg-[var(--surface-elevated)] p-4">
+                  <h4 className="gallery-eyebrow">{t.fields.ocr}</h4>
+                  <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-[var(--ink-secondary)]">
                     {result.ocr_annotations.length > 0 ? (
                       result.ocr_annotations.map((note, idx) => <li key={idx}>{note}</li>)
                     ) : (
@@ -275,18 +273,14 @@ export default function ArtworkAnalyzer({ lang, onAddToB2B }: ArtworkAnalyzerPro
                     )}
                   </ul>
                 </div>
-                <div className="rounded-xl border border-[#28313b] bg-[#1c232b] p-3.5">
-                  <h4 className="text-xs font-semibold uppercase tracking-wider text-[#c9a86a]">
-                    {t.fields.anomalies}
-                  </h4>
-                  <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-[#d6d0c4]">
+                <div className="border border-[var(--border)] bg-[var(--surface-elevated)] p-4">
+                  <h4 className="gallery-eyebrow">{t.fields.anomalies}</h4>
+                  <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-[var(--ink-secondary)]">
                     {result.anomalies_visibles.length > 0 ? (
                       result.anomalies_visibles.map((anom, idx) => <li key={idx}>{anom}</li>)
                     ) : (
                       <li>
-                        {lang === "fr"
-                          ? "Aucune anomalie majeure détectée."
-                          : "No major anomalies detected."}
+                        {lang === "fr" ? "Aucune anomalie majeure détectée." : "No major anomalies detected."}
                       </li>
                     )}
                   </ul>
@@ -294,19 +288,19 @@ export default function ArtworkAnalyzer({ lang, onAddToB2B }: ArtworkAnalyzerPro
               </div>
 
               {result.notes_evaluation && (
-                <p className="text-xs leading-relaxed text-[#9a958b]">
-                  <strong className="text-[#d6d0c4]">{t.fields.notes} :</strong>{" "}
+                <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
+                  <strong className="text-[var(--ink)]">{t.fields.notes} :</strong>{" "}
                   {result.notes_evaluation}
                 </p>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#28313b] pt-4">
-                <p className="max-w-md text-[11px] text-[#9a958b]">{result.avertissement_legal}</p>
+              <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--border)] pt-5">
+                <p className="max-w-md text-[11px] text-[var(--ink-muted)]">{result.avertissement_legal}</p>
                 <button
                   type="button"
                   onClick={handleSendToB2B}
                   disabled={sentToB2B}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#c9a86a] bg-[#c9a86a]/15 px-4 py-2 text-xs font-semibold text-[#e0c794] transition hover:bg-[#c9a86a]/25 disabled:opacity-60"
+                  className="inline-flex min-h-[44px] items-center gap-2 border border-[var(--ink)] bg-transparent px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ink)] transition hover:bg-[var(--ink)] hover:text-[var(--bg)] disabled:opacity-50"
                 >
                   <FilePlus2 className="h-4 w-4" aria-hidden="true" />
                   {sentToB2B ? t.addedToB2B : t.sendToB2B}

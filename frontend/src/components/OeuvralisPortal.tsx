@@ -3,15 +3,18 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  ArrowUpRight,
   Building2,
   Eye,
   Frame,
   Globe,
   Lock,
+  Moon,
   ScanSearch,
   Search,
   ShieldCheck,
   Store,
+  Sun,
   X,
 } from "lucide-react";
 import { dictionary, formatCAD } from "@/lib/i18n";
@@ -167,9 +170,11 @@ const CATEGORY_KEYS = ["all", "paysage", "abstrait", "contemporain", "patrimoine
 
 export default function OeuvralisPortal() {
   const [lang, setLang] = useState<Lang>("fr");
+  const [theme, setTheme] = useState<"light" | "dark">("light");
   const [activeTab, setActiveTab] = useState<PortalTab>("catalogue");
   const [artworks, setArtworks] = useState<Artwork[]>(FALLBACK_ARTWORKS);
   const [selectedArtwork, setSelectedArtwork] = useState<Artwork>(FALLBACK_ARTWORKS[0]);
+  const [quickViewArtwork, setQuickViewArtwork] = useState<Artwork | null>(null);
   const [escrowArtwork, setEscrowArtwork] = useState<Artwork | null>(null);
   const [b2bItems, setB2BItems] = useState<B2BInventoryItem[]>(INITIAL_B2B_ITEMS);
   const [health, setHealth] = useState<HealthStatus | null>(null);
@@ -178,6 +183,7 @@ export default function OeuvralisPortal() {
   const [query, setQuery] = useState<string>("");
 
   const loi25DialogRef = useRef<HTMLDialogElement | null>(null);
+  const quickViewDialogRef = useRef<HTMLDialogElement | null>(null);
   const uid = useId();
 
   const t = dictionary[lang];
@@ -185,6 +191,24 @@ export default function OeuvralisPortal() {
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
+
+  useEffect(() => {
+    if (theme === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+    } else {
+      document.documentElement.removeAttribute("data-theme");
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    const dlg = quickViewDialogRef.current;
+    if (!dlg) return;
+    if (quickViewArtwork && !dlg.open) {
+      dlg.showModal();
+    } else if (!quickViewArtwork && dlg.open) {
+      dlg.close();
+    }
+  }, [quickViewArtwork]);
 
   useEffect(() => {
     fetch("/api/health")
@@ -203,6 +227,22 @@ export default function OeuvralisPortal() {
       .catch(() => null);
   }, []);
 
+  const switchTab = (nextTab: PortalTab) => {
+    if (nextTab === activeTab) return;
+    const doc = document as Document & {
+      startViewTransition?: (cb: () => void) => void;
+    };
+    if (
+      typeof doc.startViewTransition === "function" &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      doc.startViewTransition(() => setActiveTab(nextTab));
+    } else {
+      setActiveTab(nextTab);
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const filteredArtworks = useMemo(() => {
     return artworks.filter((a) => {
       const catOk = category === "all" || a.categorie === category;
@@ -219,9 +259,9 @@ export default function OeuvralisPortal() {
   }, [artworks, category, query]);
 
   const handleTryOnWall = (art: Artwork) => {
+    setQuickViewArtwork(null);
     setSelectedArtwork(art);
-    setActiveTab("simulator");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    switchTab("simulator");
   };
 
   const handleAddB2BItem = (item: B2BInventoryItem) => {
@@ -236,77 +276,105 @@ export default function OeuvralisPortal() {
   };
 
   const navItems: { id: PortalTab; label: string; icon: React.ReactNode }[] = [
-    { id: "catalogue", label: t.nav.catalogue, icon: <Store className="h-4 w-4" aria-hidden="true" /> },
-    { id: "simulator", label: t.nav.simulator, icon: <Frame className="h-4 w-4" aria-hidden="true" /> },
-    { id: "analyzer", label: t.nav.analyzer, icon: <ScanSearch className="h-4 w-4" aria-hidden="true" /> },
-    { id: "b2b", label: t.nav.b2b, icon: <Building2 className="h-4 w-4" aria-hidden="true" /> },
+    { id: "catalogue", label: t.nav.catalogue, icon: <Store className="h-3.5 w-3.5" aria-hidden="true" /> },
+    { id: "simulator", label: t.nav.simulator, icon: <Frame className="h-3.5 w-3.5" aria-hidden="true" /> },
+    { id: "analyzer", label: t.nav.analyzer, icon: <ScanSearch className="h-3.5 w-3.5" aria-hidden="true" /> },
+    { id: "b2b", label: t.nav.b2b, icon: <Building2 className="h-3.5 w-3.5" aria-hidden="true" /> },
   ];
 
-  return (
-    <div className="flex min-h-screen flex-col bg-[#0e1114] text-[#f4f1ea]">
-      {/* Sticky Gallery Header */}
-      <header className="sticky top-0 z-40 border-b border-[#28313b] bg-[#0e1114]/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setActiveTab("catalogue")}
-              className="text-left"
-            >
-              <span className="font-serif-display block text-2xl font-semibold tracking-[0.18em] text-[#c9a86a] uppercase">
-                Oeuvralis
-              </span>
-              <span className="block text-[11px] tracking-wide text-[#9a958b]">
-                {t.brandTagline}
-              </span>
-            </button>
-          </div>
+  const spotlight = artworks[0] || FALLBACK_ARTWORKS[0];
 
-          <nav aria-label="Navigation principale" className="flex flex-wrap items-center gap-1.5">
+  return (
+    <div className="flex min-h-screen flex-col bg-[var(--bg)] text-[var(--ink)]">
+      {/* Architectural Top Bar */}
+      <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--bg)]/90 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8">
+          <button
+            type="button"
+            onClick={() => switchTab("catalogue")}
+            className="text-left group"
+          >
+            <span className="font-serif-display block text-[1.6rem] font-semibold leading-none tracking-[0.22em] text-[var(--ink)] uppercase transition group-hover:text-[var(--accent)]">
+              Oeuvralis
+            </span>
+            <span className="mt-1 block text-[10px] font-medium uppercase tracking-[0.18em] text-[var(--ink-muted)]">
+              {t.brandTagline}
+            </span>
+          </button>
+
+          <nav aria-label="Navigation principale" className="flex flex-wrap items-center gap-1 sm:gap-2">
             {navItems.map((item) => {
               const active = activeTab === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setActiveTab(item.id)}
+                  onClick={() => switchTab(item.id)}
                   aria-current={active ? "page" : undefined}
-                  className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition ${
+                  className={`relative inline-flex min-h-[40px] items-center gap-2 px-3.5 py-2 text-xs font-medium tracking-wide transition ${
                     active
-                      ? "bg-[#c9a86a] text-[#0e1114] font-semibold"
-                      : "text-[#d6d0c4] hover:bg-[#1c232b] hover:text-[#f4f1ea]"
+                      ? "text-[var(--ink)] font-semibold"
+                      : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
                   }`}
                 >
                   {item.icon}
                   <span>{item.label}</span>
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-3 -bottom-[17px] h-[2px] bg-[var(--accent)]"
+                    />
+                  )}
                 </button>
               );
             })}
           </nav>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             {health && (
               <span
                 title={health.gemini_configured ? `Gemini ${health.gemini_model}` : "Mode démo"}
-                className="hidden items-center gap-1.5 rounded-full border border-[#28313b] bg-[#151a20] px-3 py-1 text-[11px] text-[#9a958b] xl:inline-flex"
+                className="hidden items-center gap-1.5 border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--ink-muted)] xl:inline-flex"
               >
                 <span
-                  className={`h-2 w-2 rounded-full ${
-                    health.gemini_configured ? "bg-emerald-400" : "bg-amber-400"
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    health.gemini_configured ? "bg-emerald-600" : "bg-amber-600"
                   }`}
                   aria-hidden="true"
                 />
-                {health.gemini_configured ? "Gemini Vision" : "API Démo"}
+                {health.gemini_configured ? "Gemini Vision" : "Mode Démo"}
               </span>
             )}
 
             <button
               type="button"
+              onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
+              aria-label={
+                theme === "light"
+                  ? lang === "fr"
+                    ? "Passer en mode Nocturne Studio"
+                    : "Switch to Nocturne Studio"
+                  : lang === "fr"
+                    ? "Passer en mode Galerie Jour"
+                    : "Switch to Gallery Daylight"
+              }
+              title={theme === "light" ? "Nocturne Studio" : "Galerie Jour"}
+              className="inline-flex h-9 w-9 items-center justify-center border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
+            >
+              {theme === "light" ? (
+                <Moon className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Sun className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setLang((prev) => (prev === "fr" ? "en" : "fr"))}
               aria-label={lang === "fr" ? "Switch to English" : "Passer en français"}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#28313b] bg-[#151a20] px-3 py-1.5 text-xs font-semibold text-[#e0c794] transition hover:border-[#c9a86a]"
+              className="inline-flex h-9 items-center gap-1.5 border border-[var(--border)] bg-[var(--surface)] px-3 text-[11px] font-semibold tracking-[0.12em] text-[var(--ink)] transition hover:border-[var(--accent)]"
             >
-              <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+              <Globe className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
               <span>{lang === "fr" ? "EN" : "FR"}</span>
             </button>
           </div>
@@ -314,60 +382,131 @@ export default function OeuvralisPortal() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6">
+      <main className="mx-auto w-full max-w-[1400px] flex-1 px-5 py-10 sm:px-8 sm:py-14">
         {activeTab === "catalogue" && (
-          <div className="space-y-10">
-            {/* Editorial Hero */}
-            <section className="grid grid-cols-1 items-center gap-8 rounded-2xl border border-[#28313b] bg-[#151a20] p-6 sm:p-10 lg:grid-cols-[1.2fr_0.8fr]">
-              <div className="space-y-5">
-                <h1 className="text-4xl font-semibold leading-[1.12] tracking-tight text-[#f4f1ea] sm:text-5xl">
+          <div className="space-y-16 sm:space-y-20">
+            {/* Editorial Curator's Spotlight Hero */}
+            <section className="grid grid-cols-1 items-center gap-10 border-b border-[var(--border)] pb-14 lg:grid-cols-[1.15fr_0.85fr] lg:gap-16">
+              <div className="space-y-7">
+                <p className="gallery-eyebrow">
+                  {lang === "fr"
+                    ? "Exposition & Marché Secondaire • Montréal — Québec"
+                    : "Curated Secondary Market • Montreal — Quebec"}
+                </p>
+                <h1 className="text-4xl font-medium leading-[1.06] tracking-[-0.02em] text-[var(--ink)] sm:text-5xl lg:text-[3.5rem]">
                   {t.hero.title}
                 </h1>
-                <p className="max-w-2xl text-sm leading-relaxed text-[#b7b1a6] sm:text-base">
+                <p className="max-w-xl text-base leading-relaxed text-[var(--ink-secondary)]">
                   {t.hero.subtitle}
                 </p>
-                <div className="flex flex-wrap gap-3 pt-1">
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
                   <button
                     type="button"
-                    onClick={() => setActiveTab("simulator")}
-                    className="inline-flex min-h-[46px] items-center gap-2 rounded-lg bg-[#c9a86a] px-5 py-2.5 text-sm font-semibold text-[#0e1114] transition hover:bg-[#d8b87a]"
+                    onClick={() => switchTab("simulator")}
+                    className="inline-flex min-h-[48px] items-center gap-2.5 bg-[var(--ink)] px-6 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--bg)] transition hover:bg-[var(--accent)] hover:text-white"
                   >
                     <Frame className="h-4 w-4" aria-hidden="true" />
                     {t.hero.ctaSimulator}
                   </button>
                   <button
                     type="button"
-                    onClick={() => setActiveTab("analyzer")}
-                    className="inline-flex min-h-[46px] items-center gap-2 rounded-lg border border-[#c9a86a]/50 bg-[#1c232b] px-5 py-2.5 text-sm font-medium text-[#f4f1ea] transition hover:border-[#c9a86a]"
+                    onClick={() => switchTab("analyzer")}
+                    className="inline-flex min-h-[48px] items-center gap-2 border border-[var(--border-strong)] bg-transparent px-6 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--ink)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
                   >
-                    <ScanSearch className="h-4 w-4 text-[#c9a86a]" aria-hidden="true" />
+                    <ScanSearch className="h-4 w-4" aria-hidden="true" />
                     {t.hero.ctaAnalyzer}
                   </button>
                 </div>
+
+                {/* Architectural Proof Strip */}
+                <dl className="grid grid-cols-3 gap-4 border-t border-[var(--border)] pt-6 text-xs">
+                  <div>
+                    <dt className="text-[10px] uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+                      {lang === "fr" ? "Protection anti-copie" : "Anti-copy Shield"}
+                    </dt>
+                    <dd className="mt-1 font-medium text-[var(--ink)]">
+                      SIMULATION + EXIF/XMP
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[10px] uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+                      {lang === "fr" ? "Conformité" : "Compliance"}
+                    </dt>
+                    <dd className="mt-1 font-medium text-[var(--ink)]">
+                      {lang === "fr" ? "Loi 25 Québec" : "Quebec Law 25"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[10px] uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+                      {lang === "fr" ? "Paiement" : "Checkout"}
+                    </dt>
+                    <dd className="mt-1 font-medium text-[var(--ink)]">
+                      {lang === "fr" ? "Entiercement 48 h" : "48h Escrow Hold"}
+                    </dd>
+                  </div>
+                </dl>
               </div>
 
-              <div className="relative overflow-hidden rounded-xl border border-[#28313b] bg-[#0e1114]">
-                <img
-                  src="/images/charlevoix.jpg"
-                  alt="Matin d'octobre sur Charlevoix — Claire-Hélène Tremblay"
-                  className="aspect-[4/3] w-full object-cover"
-                />
-                <div className="flex items-center justify-between border-t border-[#28313b] bg-[#12161b] px-4 py-3 text-xs">
-                  <div>
-                    <p className="font-semibold text-[#f4f1ea]">Claire-Hélène Tremblay</p>
-                    <p className="text-[#9a958b]">Matin d&apos;octobre sur Charlevoix • Baie-Saint-Paul</p>
+              {/* Framed Gallery Centerpiece */}
+              <figure className="space-y-4">
+                <div
+                  onClick={() => setQuickViewArtwork(spotlight)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => e.key === "Enter" && setQuickViewArtwork(spotlight)}
+                  className="art-frame-card group relative cursor-pointer border border-[var(--border)] p-4 sm:p-6 transition duration-500 hover:-translate-y-0.5"
+                >
+                  <div className="overflow-hidden bg-[var(--surface-subtle)]">
+                    <img
+                      src={getArtworkImageSrc(spotlight)}
+                      alt={`${spotlight.titre} — ${spotlight.artiste}`}
+                      className="aspect-[4/3] w-full object-cover transition duration-700 group-hover:scale-[1.025]"
+                    />
                   </div>
-                  <span className="font-semibold text-[#c9a86a]">{formatCAD(3450, lang)}</span>
                 </div>
-              </div>
+                <figcaption className="flex flex-wrap items-baseline justify-between gap-2 px-1 text-xs">
+                  <div>
+                    <span className="font-semibold uppercase tracking-[0.12em] text-[var(--ink)]">
+                      {spotlight.artiste}
+                    </span>
+                    <span className="mx-2 text-[var(--ink-muted)]">—</span>
+                    <span className="font-serif-display text-sm italic text-[var(--ink-secondary)]">
+                      {spotlight.titre}
+                    </span>
+                    <span className="ml-1.5 text-[var(--ink-muted)]">({spotlight.annee})</span>
+                  </div>
+                  <div className="flex items-center gap-4">
+                    <span className="tabular-nums font-semibold text-[var(--ink)]">
+                      {formatCAD(spotlight.prix_cad, lang)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleTryOnWall(spotlight)}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--accent)] hover:underline underline-offset-4"
+                    >
+                      {t.catalogue.tryOnWall}
+                      <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </figcaption>
+              </figure>
             </section>
 
-            {/* Catalogue Filters & Grid */}
-            <section aria-labelledby={`${uid}-cat-heading`} className="space-y-6">
-              <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-                <h2 id={`${uid}-cat-heading`} className="text-3xl font-semibold text-[#f4f1ea]">
-                  {t.catalogue.heading}
-                </h2>
+            {/* Museum Wall Catalogue */}
+            <section aria-labelledby={`${uid}-cat-heading`} className="space-y-8">
+              <div className="flex flex-col gap-5 border-b border-[var(--border)] pb-6 md:flex-row md:items-end md:justify-between">
+                <div>
+                  <p className="gallery-eyebrow">
+                    {lang === "fr" ? "Sélection vérifiée" : "Curated Selection"}
+                  </p>
+                  <h2
+                    id={`${uid}-cat-heading`}
+                    className="mt-1 text-3xl font-medium tracking-tight text-[var(--ink)] sm:text-4xl"
+                  >
+                    {t.catalogue.heading}
+                  </h2>
+                </div>
 
                 <search className="w-full md:w-80">
                   <label htmlFor={`${uid}-search`} className="sr-only">
@@ -375,7 +514,7 @@ export default function OeuvralisPortal() {
                   </label>
                   <div className="relative">
                     <Search
-                      className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9a958b]"
+                      className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]"
                       aria-hidden="true"
                     />
                     <input
@@ -384,112 +523,149 @@ export default function OeuvralisPortal() {
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
                       placeholder={t.catalogue.searchPlaceholder}
-                      className="min-h-[44px] w-full rounded-lg border border-[#28313b] bg-[#151a20] pl-9 pr-3 text-sm text-[#f4f1ea] placeholder:text-[#7c838d]"
+                      className="min-h-[44px] w-full border-b border-[var(--border-strong)] bg-transparent pl-9 pr-3 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none"
                     />
                   </div>
                 </search>
               </div>
 
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Catégories">
-                {CATEGORY_KEYS.map((key) => {
-                  const active = category === key;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setCategory(key)}
-                      aria-pressed={active}
-                      className={`min-h-[38px] rounded-full border px-4 py-1.5 text-xs font-medium transition ${
-                        active
-                          ? "border-[#c9a86a] bg-[#c9a86a]/20 text-[#e0c794]"
-                          : "border-[#28313b] bg-[#151a20] text-[#9a958b] hover:border-[#3d4b5b] hover:text-[#f4f1ea]"
-                      }`}
-                    >
-                      {t.catalogue.categories[key]}
-                    </button>
-                  );
-                })}
+              {/* Minimalist Category Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Catégories">
+                  {CATEGORY_KEYS.map((key) => {
+                    const active = category === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setCategory(key)}
+                        aria-pressed={active}
+                        className={`min-h-[36px] border px-4 py-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] transition ${
+                          active
+                            ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--bg)]"
+                            : "border-[var(--border)] bg-transparent text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
+                        }`}
+                      >
+                        {t.catalogue.categories[key]}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="tabular-nums text-xs text-[var(--ink-muted)]">
+                  {filteredArtworks.length}{" "}
+                  {lang === "fr"
+                    ? filteredArtworks.length > 1
+                      ? "œuvres disponibles"
+                      : "œuvre disponible"
+                    : filteredArtworks.length > 1
+                      ? "works available"
+                      : "work available"}
+                </p>
               </div>
 
               {filteredArtworks.length === 0 ? (
-                <p className="rounded-xl border border-[#28313b] bg-[#151a20] p-8 text-center text-sm text-[#9a958b]">
+                <p className="border border-[var(--border)] bg-[var(--surface)] p-12 text-center text-sm text-[var(--ink-muted)]">
                   {t.catalogue.empty}
                 </p>
               ) : (
-                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="grid grid-cols-1 gap-x-9 gap-y-14 sm:grid-cols-2 lg:grid-cols-3">
                   {filteredArtworks.map((art) => (
-                    <article
-                      key={art.id}
-                      className="group flex flex-col overflow-hidden rounded-2xl border border-[#28313b] bg-[#151a20] transition hover:border-[#c9a86a]/60"
-                    >
-                      <div className="relative aspect-[4/3] overflow-hidden bg-[#0e1114]">
-                        <img
-                          src={getArtworkImageSrc(art)}
-                          alt={`${art.titre} — ${art.artiste}`}
-                          className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
-                        />
-                        <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
-                          <span className="inline-flex items-center gap-1 rounded-md bg-[#0e1114]/85 px-2.5 py-1 text-[11px] font-semibold text-[#e0c794] backdrop-blur-sm">
-                            <ShieldCheck className="h-3 w-3 text-[#c9a86a]" aria-hidden="true" />
-                            {t.catalogue.confidence} {art.indice_confiance}%
-                          </span>
-                          {art.source_b2b && (
-                            <span className="rounded-md bg-[#1c232b]/90 px-2.5 py-1 text-[11px] font-medium text-[#d6d0c4] backdrop-blur-sm">
-                              {t.catalogue.b2bBadge}
-                            </span>
-                          )}
+                    <article key={art.id} className="group flex flex-col">
+                      {/* Frameless Artwork on Museum Mat — Zero Badges Over the Painting */}
+                      <div className="art-frame-card relative border border-[var(--border)] p-3.5 transition duration-500 group-hover:-translate-y-1">
+                        <button
+                          type="button"
+                          onClick={() => setQuickViewArtwork(art)}
+                          aria-label={`${art.titre} — ${art.artiste}`}
+                          className="block w-full overflow-hidden bg-[var(--surface-subtle)] text-left"
+                        >
+                          <img
+                            src={getArtworkImageSrc(art)}
+                            alt={`${art.titre} — ${art.artiste}`}
+                            className="aspect-[4/3] w-full object-cover transition duration-700 group-hover:scale-[1.03]"
+                          />
+                        </button>
+
+                        {/* Whisper-quiet hover caption bar */}
+                        <div className="mt-3 flex items-center justify-between border-t border-[var(--border)] pt-2.5 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => handleTryOnWall(art)}
+                            className="inline-flex items-center gap-1.5 font-medium text-[var(--ink-secondary)] transition hover:text-[var(--accent)]"
+                          >
+                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                            {t.catalogue.tryOnWall}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setQuickViewArtwork(art)}
+                            className="font-medium text-[var(--ink-muted)] transition hover:text-[var(--ink)]"
+                          >
+                            {lang === "fr" ? "Fiche complète →" : "Viewing Room →"}
+                          </button>
                         </div>
                       </div>
 
-                      <div className="flex flex-1 flex-col justify-between p-5 space-y-4">
-                        <div className="space-y-1.5">
+                      {/* Exhibition Wall Placard */}
+                      <div className="mt-4 flex flex-1 flex-col justify-between space-y-3 px-0.5">
+                        <div className="space-y-1">
                           <div className="flex items-baseline justify-between gap-2">
-                            <p className="text-xs font-semibold uppercase tracking-wider text-[#c9a86a]">
+                            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--ink)]">
                               {art.artiste}
                             </p>
-                            <span className="text-xs text-[#9a958b]">{art.annee}</span>
+                            <span className="tabular-nums text-[11px] text-[var(--ink-muted)]">
+                              {art.annee}
+                            </span>
                           </div>
-                          <h3 className="text-xl font-semibold text-[#f4f1ea]">{art.titre}</h3>
-                          <p className="text-xs text-[#b7b1a6]">
+                          <h3 className="font-serif-display text-xl italic leading-snug text-[var(--ink)]">
+                            {art.titre}
+                          </h3>
+                          <p className="text-xs text-[var(--ink-secondary)]">
                             {lang === "fr" ? art.medium_fr : art.medium_en}
                           </p>
-                          <p className="text-xs text-[#9a958b]">
-                            {art.dimensions_cm} • {art.region_qc}
-                          </p>
-                          <p className="pt-1 text-[11px] text-[#7f8690]">
-                            {lang === "fr" ? art.provenance_fr : art.provenance_en}
+                          <p className="text-[11px] text-[var(--ink-muted)]">
+                            {art.dimensions_cm} · {art.region_qc}
                           </p>
                         </div>
 
-                        <div className="space-y-3 border-t border-[#28313b] pt-4">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-lg font-semibold text-[#f4f1ea]">
-                              {formatCAD(art.prix_cad, lang)}
+                        {/* Hairline AI Confidence & Price */}
+                        <div className="space-y-2.5 border-t border-[var(--border)] pt-3">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="inline-flex items-center gap-1.5 text-[var(--ink-muted)]">
+                              <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+                              {t.catalogue.confidence}
                             </span>
-                            {art.validation_humaine_requise && (
-                              <span className="inline-flex items-center gap-1 text-[11px] text-amber-300">
-                                <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                                {t.catalogue.humanReview}
-                              </span>
-                            )}
+                            <span className="tabular-nums font-semibold text-[var(--ink)]">
+                              {art.indice_confiance}%
+                            </span>
+                          </div>
+                          <div className="h-[2px] w-full overflow-hidden bg-[var(--surface-subtle)]">
+                            <div
+                              className="h-full bg-[var(--accent)]"
+                              style={{ width: `${art.indice_confiance}%` }}
+                            />
                           </div>
 
-                          <div className="grid grid-cols-2 gap-2">
-                            <button
-                              type="button"
-                              onClick={() => handleTryOnWall(art)}
-                              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-[#c9a86a]/60 bg-[#1c232b] px-3 py-2 text-xs font-medium text-[#e0c794] transition hover:bg-[#c9a86a]/15"
-                            >
-                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                              {t.catalogue.tryOnWall}
-                            </button>
+                          <div className="flex items-center justify-between gap-3 pt-1">
+                            <div>
+                              <span className="tabular-nums text-base font-semibold text-[var(--ink)]">
+                                {formatCAD(art.prix_cad, lang)}
+                              </span>
+                              {art.validation_humaine_requise && (
+                                <span className="mt-0.5 flex items-center gap-1 text-[10px] font-medium text-[var(--accent)]">
+                                  <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                                  {t.catalogue.humanReview}
+                                </span>
+                              )}
+                            </div>
+
                             <button
                               type="button"
                               onClick={() => setEscrowArtwork(art)}
-                              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg bg-[#c9a86a] px-3 py-2 text-xs font-semibold text-[#0e1114] transition hover:bg-[#d8b87a]"
+                              className="inline-flex min-h-[38px] items-center gap-1.5 border border-[var(--ink)] bg-transparent px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink)] transition hover:bg-[var(--ink)] hover:text-[var(--bg)]"
                             >
-                              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                              {t.catalogue.buyEscrow}
+                              <Lock className="h-3 w-3" aria-hidden="true" />
+                              {lang === "fr" ? "Acquérir" : "Acquire"}
                             </button>
                           </div>
                         </div>
@@ -525,20 +701,131 @@ export default function OeuvralisPortal() {
         )}
       </main>
 
-      {/* Footer with Quebec Law 25 Compliance Modal */}
-      <footer className="mt-12 border-t border-[#28313b] bg-[#0b0d10]">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-6 text-xs text-[#9a958b] sm:px-6">
-          <p>{t.footer.rights}</p>
+      {/* Editorial Footer */}
+      <footer className="mt-16 border-t border-[var(--border)] bg-[var(--surface)]">
+        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-4 px-5 py-7 text-xs text-[var(--ink-muted)] sm:px-8">
+          <div className="flex items-center gap-3">
+            <span className="font-serif-display text-sm font-semibold tracking-[0.18em] text-[var(--ink)] uppercase">
+              Oeuvralis
+            </span>
+            <span aria-hidden="true">·</span>
+            <p>{t.footer.rights}</p>
+          </div>
           <button
             type="button"
             onClick={() => loi25DialogRef.current?.showModal()}
-            className="inline-flex items-center gap-1.5 text-[#c9a86a] underline underline-offset-4 hover:text-[#e0c794]"
+            className="inline-flex items-center gap-1.5 font-medium text-[var(--accent)] underline underline-offset-4 hover:text-[var(--accent-hover)]"
           >
             <Lock className="h-3.5 w-3.5" aria-hidden="true" />
             {t.footer.loi25Btn}
           </button>
         </div>
       </footer>
+
+      {/* Private Viewing Room (Artwork Quick-View) Native <dialog> */}
+      <dialog
+        ref={quickViewDialogRef}
+        aria-labelledby={`${uid}-qv-title`}
+        onClose={() => setQuickViewArtwork(null)}
+        style={{ maxWidth: "min(94vw, 900px)" }}
+      >
+        {quickViewArtwork && (
+          <div className="grid grid-cols-1 md:grid-cols-[1.1fr_0.9fr]">
+            <div className="flex items-center justify-center bg-[var(--surface-subtle)] p-6 sm:p-8">
+              <img
+                src={getArtworkImageSrc(quickViewArtwork)}
+                alt={`${quickViewArtwork.titre} — ${quickViewArtwork.artiste}`}
+                className="max-h-[460px] w-full object-contain shadow-lg"
+              />
+            </div>
+            <div className="flex flex-col justify-between p-6 sm:p-8 space-y-6">
+              <div className="space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="gallery-eyebrow">{quickViewArtwork.artiste}</p>
+                    <h1
+                      id={`${uid}-qv-title`}
+                      className="mt-1 font-serif-display text-3xl italic leading-tight text-[var(--ink)]"
+                    >
+                      {quickViewArtwork.titre}
+                    </h1>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => quickViewDialogRef.current?.close()}
+                    aria-label={t.escrow.closeBtn}
+                    className="border border-[var(--border)] p-2 text-[var(--ink-muted)] hover:border-[var(--ink)] hover:text-[var(--ink)]"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <dl className="space-y-2.5 border-y border-[var(--border)] py-4 text-xs">
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-[var(--ink-muted)]">{lang === "fr" ? "Année" : "Year"}</dt>
+                    <dd className="tabular-nums font-medium text-[var(--ink)]">{quickViewArtwork.annee}</dd>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-[var(--ink-muted)]">{lang === "fr" ? "Médium" : "Medium"}</dt>
+                    <dd className="text-right font-medium text-[var(--ink)]">
+                      {lang === "fr" ? quickViewArtwork.medium_fr : quickViewArtwork.medium_en}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-[var(--ink-muted)]">{lang === "fr" ? "Dimensions" : "Dimensions"}</dt>
+                    <dd className="text-right font-medium text-[var(--ink)]">{quickViewArtwork.dimensions_cm}</dd>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-[var(--ink-muted)]">{lang === "fr" ? "Provenance" : "Provenance"}</dt>
+                    <dd className="text-right font-medium text-[var(--ink)]">
+                      {lang === "fr" ? quickViewArtwork.provenance_fr : quickViewArtwork.provenance_en}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-[var(--ink-muted)]">{t.catalogue.confidence}</dt>
+                    <dd className="tabular-nums font-semibold text-[var(--accent)]">
+                      {quickViewArtwork.indice_confiance}%
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className="flex items-baseline justify-between">
+                  <span className="text-xs uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+                    {lang === "fr" ? "Prix demandé" : "Asking Price"}
+                  </span>
+                  <span className="tabular-nums text-2xl font-semibold text-[var(--ink)]">
+                    {formatCAD(quickViewArtwork.prix_cad, lang)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => handleTryOnWall(quickViewArtwork)}
+                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 border border-[var(--border-strong)] bg-transparent px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--ink)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                >
+                  <Frame className="h-4 w-4" aria-hidden="true" />
+                  {t.catalogue.tryOnWall}
+                </button>
+                <button
+                  type="button"
+                  autoFocus
+                  onClick={() => {
+                    const art = quickViewArtwork;
+                    setQuickViewArtwork(null);
+                    setEscrowArtwork(art);
+                  }}
+                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 bg-[var(--ink)] px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--bg)] transition hover:bg-[var(--accent)] hover:text-white"
+                >
+                  <Lock className="h-4 w-4" aria-hidden="true" />
+                  {t.catalogue.buyEscrow}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </dialog>
 
       {/* Escrow Native <dialog> */}
       <EscrowDialog
@@ -549,21 +836,24 @@ export default function OeuvralisPortal() {
 
       {/* Loi 25 Native <dialog> */}
       <dialog ref={loi25DialogRef} aria-labelledby={`${uid}-loi25-title`}>
-        <div className="p-6 space-y-4">
-          <div className="flex items-start justify-between gap-4 border-b border-[#28313b] pb-3">
-            <h1 id={`${uid}-loi25-title`} className="text-2xl font-semibold text-[#f4f1ea]">
-              {t.footer.modalTitle}
-            </h1>
+        <div className="p-6 sm:p-8 space-y-5">
+          <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] pb-4">
+            <div>
+              <p className="gallery-eyebrow">Québec · Loi 25</p>
+              <h1 id={`${uid}-loi25-title`} className="mt-1 text-2xl font-semibold text-[var(--ink)]">
+                {t.footer.modalTitle}
+              </h1>
+            </div>
             <button
               type="button"
               onClick={() => loi25DialogRef.current?.close()}
               aria-label={t.escrow.closeBtn}
-              className="rounded-lg border border-[#28313b] p-2 text-[#9a958b] hover:border-[#c9a86a] hover:text-[#f4f1ea]"
+              className="border border-[var(--border)] p-2 text-[var(--ink-muted)] hover:border-[var(--ink)] hover:text-[var(--ink)]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
-          <ul className="list-disc space-y-2.5 pl-5 text-sm leading-relaxed text-[#d6d0c4]">
+          <ul className="list-disc space-y-3 pl-5 text-sm leading-relaxed text-[var(--ink-secondary)]">
             {t.footer.modalPoints.map((pt, i) => (
               <li key={i}>{pt}</li>
             ))}
@@ -573,7 +863,7 @@ export default function OeuvralisPortal() {
               type="button"
               autoFocus
               onClick={() => loi25DialogRef.current?.close()}
-              className="min-h-[42px] rounded-lg bg-[#c9a86a] px-4 py-2 text-xs font-semibold text-[#0e1114]"
+              className="min-h-[42px] bg-[var(--ink)] px-5 py-2 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--bg)] hover:bg-[var(--accent)] hover:text-white"
             >
               {t.escrow.closeBtn}
             </button>
