@@ -1,0 +1,403 @@
+"use client";
+
+import React, { useId, useState } from "react";
+import { Building2, CheckCircle2, FileDown, Plus, Store } from "lucide-react";
+import { dictionary, formatCAD } from "@/lib/i18n";
+import { Artwork, B2BInventoryItem, Lang } from "@/lib/types";
+
+interface B2BModuleProps {
+  lang: Lang;
+  items: B2BInventoryItem[];
+  onAddItem: (item: B2BInventoryItem) => void;
+  onMarkPublished: (itemId: string, newArtwork: Artwork) => void;
+}
+
+export default function B2BModule({
+  lang,
+  items,
+  onAddItem,
+  onMarkPublished,
+}: B2BModuleProps) {
+  const t = dictionary[lang].b2b;
+  const uid = useId();
+
+  const [dossierType, setDossierType] = useState<"succession" | "assurance" | "partage">("succession");
+  const [firm, setFirm] = useState<string>("Étude Notariale Pelletier & Associés (Montréal)");
+  const [officer, setOfficer] = useState<string>("Me Catherine Pelletier, notaire");
+  const [refDossier, setRefDossier] = useState<string>("SUCC-2026-0418");
+  const [notes, setNotes] = useState<string>(
+    "Inventaire successoral préliminaire des œuvres conservées à la résidence d'Outremont."
+  );
+
+  // New lot form state
+  const [newArtist, setNewArtist] = useState("");
+  const [newTitle, setNewTitle] = useState("");
+  const [newMedium, setNewMedium] = useState("Huile sur toile");
+  const [newDims, setNewDims] = useState("76 × 61 cm");
+  const [newMin, setNewMin] = useState("1800");
+  const [newMax, setNewMax] = useState("2600");
+
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [publishingId, setPublishingId] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState("");
+
+  const totalMin = items.reduce((sum, i) => sum + i.estimation_min_cad, 0);
+  const totalMax = items.reduce((sum, i) => sum + i.estimation_max_cad, 0);
+
+  const handleAddLot = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newArtist.trim() || !newTitle.trim()) return;
+    const minVal = Math.max(0, Number(newMin) || 0);
+    const maxVal = Math.max(minVal, Number(newMax) || minVal);
+    onAddItem({
+      id: `lot-${Date.now()}`,
+      reference: `LOT-${String(items.length + 1).padStart(3, "0")}`,
+      artiste: newArtist.trim(),
+      titre: newTitle.trim(),
+      medium: newMedium.trim() || "Huile sur toile",
+      dimensions: newDims.trim() || "À mesurer",
+      etat_physique: lang === "fr" ? "Bon état général" : "Good overall condition",
+      indice_confiance: 86,
+      estimation_min_cad: minVal,
+      estimation_max_cad: maxVal,
+      validation_humaine_requise: maxVal >= 2500,
+    });
+    setNewArtist("");
+    setNewTitle("");
+  };
+
+  const handleExportPdf = async () => {
+    if (items.length === 0) return;
+    setExportingPdf(true);
+    setStatusMsg("");
+    try {
+      const res = await fetch("/api/b2b/inventory-pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dossier_type: dossierType,
+          etude_ou_cabinet: firm,
+          responsable: officer,
+          reference_dossier: refDossier,
+          lang,
+          notes,
+          items: items.map((i) => ({
+            reference: i.reference,
+            artiste: i.artiste,
+            titre: i.titre,
+            medium: i.medium,
+            dimensions: i.dimensions,
+            etat_physique: i.etat_physique,
+            indice_confiance: i.indice_confiance,
+            estimation_min_cad: i.estimation_min_cad,
+            estimation_max_cad: i.estimation_max_cad,
+            validation_humaine_requise: i.validation_humaine_requise,
+          })),
+        }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      const docId = res.headers.get("X-Oeuvralis-Dossier-Id") || "oeuvralis-dossier";
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${docId}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setStatusMsg(
+        lang === "fr"
+          ? `Dossier PDF horodaté généré et téléchargé (${docId}.pdf).`
+          : `Timestamped PDF dossier generated and downloaded (${docId}.pdf).`
+      );
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Erreur export PDF");
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
+  const handlePublishToMarket = async (item: B2BInventoryItem) => {
+    setPublishingId(item.id);
+    setStatusMsg("");
+    try {
+      const avgPrice = Math.round((item.estimation_min_cad + item.estimation_max_cad) / 2) || 1500;
+      const res = await fetch("/api/artworks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          titre: item.titre,
+          artiste: item.artiste,
+          medium_fr: item.medium,
+          medium_en: item.medium,
+          dimensions_cm: item.dimensions,
+          prix_cad: avgPrice,
+          region_qc: "Montréal, QC",
+          provenance_fr: `Dossier B2B ${refDossier} — ${firm}`,
+          provenance_en: `B2B Dossier ${refDossier} — ${firm}`,
+          indice_confiance: item.indice_confiance,
+          validation_humaine_requise: item.validation_humaine_requise,
+          source_b2b: true,
+        }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      const data = await res.json();
+      onMarkPublished(item.id, data.artwork);
+      setStatusMsg(
+        lang === "fr"
+          ? `« ${item.titre} » est maintenant en vente sur le catalogue Oeuvralis.`
+          : `"${item.titre}" is now live in the Oeuvralis marketplace catalogue.`
+      );
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Erreur de publication");
+    } finally {
+      setPublishingId(null);
+    }
+  };
+
+  return (
+    <section aria-labelledby={`${uid}-heading`} className="space-y-6">
+      <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+        <div>
+          <h2 id={`${uid}-heading`} className="text-3xl font-semibold tracking-tight text-[#f4f1ea]">
+            {t.heading}
+          </h2>
+          <p className="mt-1 max-w-3xl text-sm text-[#9a958b]">{t.subtitle}</p>
+        </div>
+        <button
+          type="button"
+          onClick={handleExportPdf}
+          disabled={exportingPdf || items.length === 0}
+          className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#c9a86a] px-5 py-2.5 text-sm font-semibold text-[#0e1114] transition hover:bg-[#d8b87a] disabled:opacity-60"
+        >
+          <FileDown className="h-4 w-4" aria-hidden="true" />
+          {exportingPdf ? t.exportingPdf : t.exportPdfBtn}
+        </button>
+      </div>
+
+      {statusMsg && (
+        <p
+          role="status"
+          aria-live="polite"
+          className="rounded-xl border border-[#c9a86a]/40 bg-[#1c232b] px-4 py-3 text-xs text-[#e0c794]"
+        >
+          {statusMsg}
+        </p>
+      )}
+
+      {/* Mandate Metadata */}
+      <div className="grid grid-cols-1 gap-4 rounded-2xl border border-[#28313b] bg-[#151a20] p-5 md:grid-cols-2 lg:grid-cols-4">
+        <div className="space-y-1.5">
+          <label htmlFor={`${uid}-type`} className="block text-xs font-medium text-[#9a958b]">
+            {t.mandateType}
+          </label>
+          <select
+            id={`${uid}-type`}
+            value={dossierType}
+            onChange={(e) => setDossierType(e.target.value as "succession" | "assurance" | "partage")}
+            className="min-h-[44px] w-full rounded-lg border border-[#28313b] bg-[#1c232b] px-3 text-sm text-[#f4f1ea]"
+          >
+            <option value="succession">{t.types.succession}</option>
+            <option value="assurance">{t.types.assurance}</option>
+            <option value="partage">{t.types.partage}</option>
+          </select>
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor={`${uid}-firm`} className="block text-xs font-medium text-[#9a958b]">
+            {t.firmLabel}
+          </label>
+          <input
+            id={`${uid}-firm`}
+            type="text"
+            value={firm}
+            onChange={(e) => setFirm(e.target.value)}
+            className="min-h-[44px] w-full rounded-lg border border-[#28313b] bg-[#1c232b] px-3 text-sm text-[#f4f1ea]"
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor={`${uid}-officer`} className="block text-xs font-medium text-[#9a958b]">
+            {t.officerLabel}
+          </label>
+          <input
+            id={`${uid}-officer`}
+            type="text"
+            value={officer}
+            onChange={(e) => setOfficer(e.target.value)}
+            className="min-h-[44px] w-full rounded-lg border border-[#28313b] bg-[#1c232b] px-3 text-sm text-[#f4f1ea]"
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor={`${uid}-ref`} className="block text-xs font-medium text-[#9a958b]">
+            {t.refLabel}
+          </label>
+          <input
+            id={`${uid}-ref`}
+            type="text"
+            value={refDossier}
+            onChange={(e) => setRefDossier(e.target.value)}
+            className="min-h-[44px] w-full rounded-lg border border-[#28313b] bg-[#1c232b] px-3 text-sm text-[#f4f1ea]"
+          />
+        </div>
+
+        <div className="space-y-1.5 md:col-span-2 lg:col-span-4">
+          <label htmlFor={`${uid}-notes`} className="block text-xs font-medium text-[#9a958b]">
+            {t.notesLabel}
+          </label>
+          <input
+            id={`${uid}-notes`}
+            type="text"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            className="min-h-[44px] w-full rounded-lg border border-[#28313b] bg-[#1c232b] px-3 text-sm text-[#f4f1ea]"
+          />
+        </div>
+      </div>
+
+      {/* Inventory Table */}
+      <div className="overflow-hidden rounded-2xl border border-[#28313b] bg-[#151a20]">
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left text-sm">
+            <thead>
+              <tr className="border-b border-[#28313b] bg-[#1c232b] text-xs uppercase tracking-wider text-[#c9a86a]">
+                <th className="px-4 py-3">{t.table.ref}</th>
+                <th className="px-4 py-3">{t.table.work}</th>
+                <th className="px-4 py-3">{t.table.specs}</th>
+                <th className="px-4 py-3">{t.table.condition}</th>
+                <th className="px-4 py-3">{t.table.range}</th>
+                <th className="px-4 py-3 text-right">{t.table.action}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#28313b]">
+              {items.map((item) => (
+                <tr key={item.id} className="hover:bg-[#1a2129]">
+                  <td className="px-4 py-3.5 font-mono text-xs text-[#9a958b]">{item.reference}</td>
+                  <td className="px-4 py-3.5">
+                    <p className="font-semibold text-[#f4f1ea]">{item.artiste}</p>
+                    <p className="text-xs text-[#9a958b]">{item.titre}</p>
+                  </td>
+                  <td className="px-4 py-3.5 text-xs text-[#d6d0c4]">
+                    <p>{item.medium}</p>
+                    <p className="text-[#9a958b]">{item.dimensions}</p>
+                  </td>
+                  <td className="px-4 py-3.5 text-xs">
+                    <p className="text-[#d6d0c4]">{item.etat_physique}</p>
+                    <span className="mt-1 inline-block rounded bg-[#c9a86a]/15 px-2 py-0.5 font-semibold text-[#e0c794]">
+                      IA {item.indice_confiance}%
+                    </span>
+                  </td>
+                  <td className="px-4 py-3.5 font-medium text-[#e0c794]">
+                    {formatCAD(item.estimation_min_cad, lang)} –{" "}
+                    {formatCAD(item.estimation_max_cad, lang)}
+                  </td>
+                  <td className="px-4 py-3.5 text-right">
+                    {item.published_id ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-950/30 px-3 py-1 text-xs font-medium text-emerald-300">
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        {t.listedBadge}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handlePublishToMarket(item)}
+                        disabled={publishingId === item.id}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#c9a86a]/60 bg-[#c9a86a]/15 px-3 py-1.5 text-xs font-semibold text-[#e0c794] transition hover:bg-[#c9a86a] hover:text-[#0e1114] disabled:opacity-50"
+                      >
+                        <Store className="h-3.5 w-3.5" aria-hidden="true" />
+                        {t.listOnMarket}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#28313b] bg-[#1a2028] px-5 py-3.5">
+          <span className="flex items-center gap-2 text-xs font-medium text-[#9a958b]">
+            <Building2 className="h-4 w-4 text-[#c9a86a]" aria-hidden="true" />
+            {t.totalLabel} ({items.length} {items.length > 1 ? "lots" : "lot"})
+          </span>
+          <span className="text-base font-semibold text-[#e0c794]">
+            {formatCAD(totalMin, lang)} – {formatCAD(totalMax, lang)}
+          </span>
+        </div>
+      </div>
+
+      {/* Quick Add Lot Form */}
+      <form
+        onSubmit={handleAddLot}
+        className="grid grid-cols-1 gap-3 rounded-2xl border border-[#28313b] bg-[#151a20] p-5 sm:grid-cols-2 lg:grid-cols-7"
+      >
+        <div className="sm:col-span-2 lg:col-span-7">
+          <h3 className="text-sm font-semibold uppercase tracking-wider text-[#c9a86a]">
+            {t.addItemHeading}
+          </h3>
+        </div>
+        <input
+          type="text"
+          required
+          value={newArtist}
+          onChange={(e) => setNewArtist(e.target.value)}
+          placeholder={lang === "fr" ? "Artiste" : "Artist"}
+          aria-label={lang === "fr" ? "Artiste" : "Artist"}
+          className="min-h-[44px] rounded-lg border border-[#28313b] bg-[#1c232b] px-3 text-sm text-[#f4f1ea]"
+        />
+        <input
+          type="text"
+          required
+          value={newTitle}
+          onChange={(e) => setNewTitle(e.target.value)}
+          placeholder={lang === "fr" ? "Titre de l'œuvre" : "Artwork title"}
+          aria-label={lang === "fr" ? "Titre de l'œuvre" : "Artwork title"}
+          className="min-h-[44px] rounded-lg border border-[#28313b] bg-[#1c232b] px-3 text-sm text-[#f4f1ea]"
+        />
+        <input
+          type="text"
+          value={newMedium}
+          onChange={(e) => setNewMedium(e.target.value)}
+          placeholder={lang === "fr" ? "Médium" : "Medium"}
+          aria-label={lang === "fr" ? "Médium" : "Medium"}
+          className="min-h-[44px] rounded-lg border border-[#28313b] bg-[#1c232b] px-3 text-sm text-[#f4f1ea]"
+        />
+        <input
+          type="text"
+          value={newDims}
+          onChange={(e) => setNewDims(e.target.value)}
+          placeholder="76 × 61 cm"
+          aria-label={lang === "fr" ? "Dimensions" : "Dimensions"}
+          className="min-h-[44px] rounded-lg border border-[#28313b] bg-[#1c232b] px-3 text-sm text-[#f4f1ea]"
+        />
+        <input
+          type="text"
+          inputMode="numeric"
+          value={newMin}
+          onChange={(e) => setNewMin(e.target.value)}
+          placeholder="Min ($ CA)"
+          aria-label="Min CAD"
+          className="min-h-[44px] rounded-lg border border-[#28313b] bg-[#1c232b] px-3 text-sm text-[#f4f1ea]"
+        />
+        <input
+          type="text"
+          inputMode="numeric"
+          value={newMax}
+          onChange={(e) => setNewMax(e.target.value)}
+          placeholder="Max ($ CA)"
+          aria-label="Max CAD"
+          className="min-h-[44px] rounded-lg border border-[#28313b] bg-[#1c232b] px-3 text-sm text-[#f4f1ea]"
+        />
+        <button
+          type="submit"
+          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#c9a86a] bg-[#1c232b] px-3 text-sm font-semibold text-[#e0c794] transition hover:bg-[#c9a86a] hover:text-[#0e1114]"
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          {t.addItemBtn}
+        </button>
+      </form>
+    </section>
+  );
+}

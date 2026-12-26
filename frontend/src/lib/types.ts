@@ -1,0 +1,100 @@
+export type Lang = "fr" | "en";
+
+export type PortalTab = "catalogue" | "simulator" | "analyzer" | "b2b";
+
+export interface Artwork {
+  id: string;
+  titre: string;
+  artiste: string;
+  annee: string;
+  medium_fr: string;
+  medium_en: string;
+  dimensions_cm: string;
+  prix_cad: number;
+  region_qc: string;
+  provenance_fr: string;
+  provenance_en: string;
+  indice_confiance: number;
+  validation_humaine_requise: boolean;
+  categorie: string;
+  image_key: string;
+  image_url?: string | null;
+  source_b2b?: boolean;
+}
+
+export interface AnalysisResult {
+  mode: "live" | "demo";
+  model?: string;
+  artiste_detecte: string;
+  titre: string;
+  medium: string;
+  dimensions_estimees: string;
+  ocr_annotations: string[];
+  etat_physique: string;
+  anomalies_visibles: string[];
+  indice_confiance: number;
+  fourchette_prix_cad: {
+    min: number;
+    max: number;
+  };
+  validation_humaine_requise: boolean;
+  notes_evaluation: string;
+  avertissement_legal: string;
+}
+
+export interface B2BInventoryItem {
+  id: string;
+  reference: string;
+  artiste: string;
+  titre: string;
+  medium: string;
+  dimensions: string;
+  etat_physique: string;
+  indice_confiance: number;
+  estimation_min_cad: number;
+  estimation_max_cad: number;
+  validation_humaine_requise: boolean;
+  published_id?: string;
+}
+
+export interface EscrowIntent {
+  intent_id: string;
+  provider: string;
+  artwork_id: string;
+  artwork_title: string;
+  artist: string;
+  buyer_name: string;
+  buyer_email: string;
+  shipping_city: string;
+  amount_cad: number;
+  platform_fee_cad: number;
+  seller_payout_cad: number;
+  status: string;
+  stage_index: number;
+  stages: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HealthStatus {
+  status: string;
+  service: string;
+  watermark: string;
+  gemini_model: string;
+  gemini_configured: boolean;
+  loi25_compliance: string;
+  stripe_mode: string;
+}
+
+export function getArtworkImageSrc(artwork: Artwork): string {
+  if (artwork.image_url) return artwork.image_url;
+  const map: Record<string, string> = {
+    charlevoix: "/images/charlevoix.jpg",
+    boreal: "/images/boreal.jpg",
+    fleuve: "/images/fleuve.jpg",
+    montroyal: "/images/montroyal.jpg",
+    laurentides: "/images/laurentides.jpg",
+    vieuxport: "/images/vieuxport.jpg",
+  };
+  return map[artwork.image_key] || "/images/charlevoix.jpg";
+}

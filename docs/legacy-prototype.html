@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Oeuvralis — Simulateur mural 3D protégé</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --panel: #171f27;
+      --card: #1f2a35;
+      --gold: #c9a86a;
+      --text: #f3f5f7;
+      --muted: #98a6b3;
+      --border: #2c3a48;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(15, 20, 25, 0.94);
+    }
+    .brand {
+      font-size: 1.35rem;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--gold);
+    }
+    .badge {
+      font-size: 0.78rem;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--gold);
+      color: var(--gold);
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 340px 1fr;
+      gap: 20px;
+      padding: 20px 24px;
+      max-width: 1440px;
+      margin: 0 auto;
+    }
+    @media (max-width: 960px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+    .sidebar {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    h2 {
+      margin: 0 0 8px 0;
+      font-size: 0.95rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--gold);
+    }
+    .control-group {
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+    }
+    .control-group:first-child { border-top: 0; padding-top: 0; }
+    label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin: 8px 0 4px;
+    }
+    input[type="range"], select, input[type="file"] {
+      width: 100%;
+    }
+    input[type="range"] { accent-color: var(--gold); }
+    select, input[type="file"] {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px;
+      font-size: 0.85rem;
+    }
+    .btn {
+      width: 100%;
+      padding: 11px 14px;
+      border: none;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+    .btn-primary {
+      background: var(--gold);
+      color: #111518;
+    }
+    .btn-secondary {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      margin-top: 8px;
+    }
+    .stage-wrap {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      overflow: hidden;
+      border-radius: 10px;
+      background: #222931;
+      user-select: none;
+      touch-action: none;
+      perspective: 1100px;
+    }
+    .room-bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      pointer-events: none;
+    }
+    .artwork-wrapper {
+      position: absolute;
+      left: 50%;
+      top: 40%;
+      transform-style: preserve-3d;
+      cursor: grab;
+      z-index: 2;
+    }
+    .artwork-wrapper:active { cursor: grabbing; }
+    .artwork-frame {
+      background: #26211d;
+      padding: 10px;
+      border-radius: 2px;
+      box-shadow: 12px 20px 30px rgba(0, 0, 0, 0.45);
+      transform-origin: center center;
+    }
+    .artwork-frame img {
+      display: block;
+      width: 240px;
+      height: auto;
+      pointer-events: none;
+    }
+    .watermark-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 5;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .watermark-grid {
+      position: absolute;
+      top: -50%;
+      left: -50%;
+      width: 200%;
+      height: 200%;
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      grid-template-rows: repeat(8, 1fr);
+      align-items: center;
+      justify-items: center;
+      transform: rotate(-28deg);
+    }
+    .watermark-grid span {
+      font-weight: 800;
+      letter-spacing: 0.22em;
+      font-size: clamp(16px, 2.2vw, 30px);
+      color: rgba(255, 255, 255, 0.22);
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+      white-space: nowrap;
+    }
+    .corner-badge {
+      position: absolute;
+      right: 14px;
+      bottom: 14px;
+      z-index: 6;
+      background: rgba(15, 23, 42, 0.72);
+      color: rgba(255, 255, 255, 0.92);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 0.75rem;
+      letter-spacing: 0.12em;
+      font-weight: 700;
+      pointer-events: none;
+    }
+    .hint {
+      font-size: 0.82rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">Oeuvralis</div>
+    <div class="badge">Prototype IA • Simulateur 3D protégé</div>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <div class="control-group">
+        <h2>1. Votre pièce</h2>
+        <label>Prendre ou importer une photo</label>
+        <input id="roomUpload" type="file" accept="image/*" capture="environment" />
+      </div>
+
+      <div class="control-group">
+        <h2>2. Œuvre à essayer</h2>
+        <label>Catalogue ou import local</label>
+        <select id="presetSelect">
+          <option value="demo1">Paysage d'automne (exemple)</option>
+          <option value="demo2">Abstrait contemporain (exemple)</option>
+        </select>
+        <label>Ou importer une autre toile</label>
+        <input id="artUpload" type="file" accept="image/*" />
+      </div>
+
+      <div class="control-group">
+        <h2>3. Ajustement 3D sur le mur</h2>
+        <label>Échelle <span id="valScale">100%</span></label>
+        <input id="scale" type="range" min="40" max="200" value="100" />
+
+        <label>Perspective horizontale (Y) <span id="valRotY">0°</span></label>
+        <input id="rotY" type="range" min="-45" max="45" value="0" />
+
+        <label>Inclinaison verticale (X) <span id="valRotX">0°</span></label>
+        <input id="rotX" type="range" min="-35" max="35" value="0" />
+
+        <label>Rotation (Z) <span id="valRotZ">0°</span></label>
+        <input id="rotZ" type="range" min="-15" max="15" value="0" />
+
+        <label>Cadre</label>
+        <select id="frameColor">
+          <option value="#26211d">Noyer foncé</option>
+          <option value="#111315">Noir galerie</option>
+          <option value="#c9a86a">Or brossé</option>
+          <option value="#e6e1d6">Chêne pâle</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <h2>4. Protection « SIMULATION »</h2>
+        <label>Opacité du filigrane <span id="valOpacity">22%</span></label>
+        <input id="wmOpacity" type="range" min="12" max="40" value="22" />
+        <button class="btn btn-primary" id="exportBtn">Télécharger l'aperçu protégé (PNG)</button>
+        <button class="btn btn-secondary" id="resetBtn">Réinitialiser le placement</button>
+      </div>
+    </aside>
+
+    <section class="stage-wrap">
+      <div class="stage" id="stage" oncontextmenu="return false;">
+        <img id="roomBg" class="room-bg" alt="Photo de la pièce" />
+        <div class="artwork-wrapper" id="artWrapper">
+          <div class="artwork-frame" id="artFrame">
+            <img id="artImg" alt="Œuvre simulée" />
+          </div>
+        </div>
+
+        <div class="watermark-layer" id="watermarkLayer">
+          <div class="watermark-grid" id="watermarkGrid"></div>
+        </div>
+        <div class="corner-badge">OEUVRALIS • SIMULATION</div>
+      </div>
+
+      <div class="hint">
+        <span>Astuce : faites glisser la toile directement sur votre mur et utilisez les curseurs 3D pour épouser l'angle de la photo.</span>
+        <span>Le mot <strong>SIMULATION</strong> est incrusté de façon permanente dans l'image exportée.</span>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // Génère le fond de salon par défaut en SVG
+    const defaultRoomSvg = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(`
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 750">
+        <defs>
+          <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#e9e4dc"/>
+            <stop offset="100%" stop-color="#d5cec2"/>
+          </linearGradient>
+          <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#8b6f56"/>
+            <stop offset="100%" stop-color="#614935"/>
+          </linearGradient>
+        </defs>
+        <rect width="1200" height="540" fill="url(#wall)"/>
+        <rect y="540" width="1200" height="18" fill="#f3f0ea"/>
+        <rect y="558" width="1200" height="192" fill="url(#floor)"/>
+        <rect x="260" y="480" width="680" height="135" rx="22" fill="#46535e"/>
+        <rect x="295" y="445" width="610" height="70" rx="18" fill="#52616e"/>
+        <rect x="250" y="510" width="70" height="110" rx="14" fill="#3a454f"/>
+        <rect x="880" y="510" width="70" height="110" rx="14" fill="#3a454f"/>
+        <circle cx="150" cy="480" r="55" fill="#4c6b53" opacity="0.85"/>
+        <rect x="132" y="520" width="36" height="90" rx="6" fill="#c7bba8"/>
+      </svg>
+    `)}`;
+
+    const sampleArtworks = {
+      demo1: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(`
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 420">
+          <defs>
+            <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#304863"/>
+              <stop offset="100%" stop-color="#d69c65"/>
+            </linearGradient>
+          </defs>
+          <rect width="600" height="420" fill="url(#sky)"/>
+          <path d="M0 280 Q150 200 320 260 T600 240 L600 420 L0 420 Z" fill="#5c3621"/>
+          <path d="M0 320 Q200 270 400 315 T600 295 L600 420 L0 420 Z" fill="#b85a27"/>
+          <circle cx="430" cy="120" r="46" fill="#f7dca4" opacity="0.9"/>
+          <rect y="365" width="600" height="55" fill="#233747" opacity="0.85"/>
+        </svg>
+      `)}`,
+      demo2: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(`
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 420">
+          <rect width="600" height="420" fill="#f2ece1"/>
+          <circle cx="210" cy="180" r="115" fill="#1e3a4c"/>
+          <rect x="260" y="130" width="230" height="210" fill="#c98a3c" opacity="0.88"/>
+          <path d="M80 350 L510 95" stroke="#181818" stroke-width="18" stroke-linecap="round"/>
+          <circle cx="435" cy="115" r="34" fill="#9c3d2d"/>
+        </svg>
+      `)}`,
+    };
+
+    const roomBg = document.getElementById("roomBg");
+    const artImg = document.getElementById("artImg");
+    const artWrapper = document.getElementById("artWrapper");
+    const artFrame = document.getElementById("artFrame");
+    const stage = document.getElementById("stage");
+    const watermarkGrid = document.getElementById("watermarkGrid");
+
+    const scaleEl = document.getElementById("scale");
+    const rotYEl = document.getElementById("rotY");
+    const rotXEl = document.getElementById("rotX");
+    const rotZEl = document.getElementById("rotZ");
+    const frameColorEl = document.getElementById("frameColor");
+    const wmOpacityEl = document.getElementById("wmOpacity");
+
+    let posX = 50; // %
+    let posY = 36; // %
+    let dragging = false;
+
+    // Génère la grille de filigranes transparents SIMULATION
+    for (let i = 0; i < 48; i++) {
+      const s = document.createElement("span");
+      s.textContent = "SIMULATION";
+      watermarkGrid.appendChild(s);
+    }
+
+    function updateTransform() {
+      const sc = Number(scaleEl.value) / 100;
+      const ry = Number(rotYEl.value);
+      const rx = Number(rotXEl.value);
+      const rz = Number(rotZEl.value);
+      const op = Number(wmOpacityEl.value) / 100;
+
+      document.getElementById("valScale").textContent = `${scaleEl.value}%`;
+      document.getElementById("valRotY").textContent = `${ry}°`;
+      document.getElementById("valRotX").textContent = `${rx}°`;
+      document.getElementById("valRotZ").textContent = `${rz}°`;
+      document.getElementById("valOpacity").textContent = `${wmOpacityEl.value}%`;
+
+      artWrapper.style.left = `${posX}%`;
+      artWrapper.style.top = `${posY}%`;
+      artWrapper.style.transform = `translate(-50%, -50%) scale(${sc})`;
+      artFrame.style.background = frameColorEl.value;
+      artFrame.style.transform = `rotateY(${ry}deg) rotateX(${rx}deg) rotateZ(${rz}deg)`;
+
+      watermarkGrid.querySelectorAll("span").forEach((el) => {
+        el.style.color = `rgba(255, 255, 255, ${op})`;
+      });
+    }
+
+    roomBg.src = defaultRoomSvg;
+    artImg.src = sampleArtworks.demo1;
+    updateTransform();
+
+    // Drag & Drop sur le mur
+    artWrapper.addEventListener("pointerdown", (e) => {
+      dragging = true;
+      artWrapper.setPointerCapture(e.pointerId);
+    });
+    artWrapper.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const rect = stage.getBoundingClientRect();
+      posX = Math.max(8, Math.min(92, ((e.clientX - rect.left) / rect.width) * 100));
+      posY = Math.max(8, Math.min(88, ((e.clientY - rect.top) / rect.height) * 100));
+      updateTransform();
+    });
+    artWrapper.addEventListener("pointerup", () => { dragging = false; });
+
+    [scaleEl, rotYEl, rotXEl, rotZEl, frameColorEl, wmOpacityEl].forEach((el) =>
+      el.addEventListener("input", updateTransform)
+    );
+
+    document.getElementById("presetSelect").addEventListener("change", (e) => {
+      artImg.src = sampleArtworks[e.target.value];
+    });
+
+    document.getElementById("roomUpload").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      roomBg.src = URL.createObjectURL(file);
+    });
+
+    document.getElementById("artUpload").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      artImg.src = URL.createObjectURL(file);
+    });
+
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      posX = 50; posY = 36;
+      scaleEl.value = 100; rotYEl.value = 0; rotXEl.value = 0; rotZEl.value = 0;
+      updateTransform();
+    });
+
+    // Export PNG avec filigrane "SIMULATION" incrusté directement dans les pixels
+    document.getElementById("exportBtn").addEventListener("click", () => {
+      const w = 1280;
+      const h = 800;
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+
+      // Fond de la pièce (cover)
+      const bgRatio = (roomBg.naturalWidth || 16) / (roomBg.naturalHeight || 10);
+      const canvasRatio = w / h;
+      let dw = w, dh = h, dx = 0, dy = 0;
+      if (bgRatio > canvasRatio) {
+        dw = h * bgRatio;
+        dx = -(dw - w) / 2;
+      } else {
+        dh = w / bgRatio;
+        dy = -(dh - h) / 2;
+      }
+      ctx.drawImage(roomBg, dx, dy, dw, dh);
+
+      // Dessin de l'œuvre avec cadre + ombre
+      const sc = Number(scaleEl.value) / 100;
+      const artW = 240 * (w / stage.clientWidth) * sc;
+      const artAspect = (artImg.naturalHeight || 420) / (artImg.naturalWidth || 600);
+      const artH = artW * artAspect;
+      const border = Math.max(8, artW * 0.04);
+
+      ctx.save();
+      ctx.translate((posX / 100) * w, (posY / 100) * h);
+      ctx.rotate((Number(rotZEl.value) * Math.PI) / 180);
+      // Simulation simple de perspective sur l'export 2D
+      const skewY = Math.sin((Number(rotYEl.value) * Math.PI) / 180) * 0.25;
+      const scaleY = Math.cos((Number(rotXEl.value) * Math.PI) / 180);
+      ctx.transform(1, skewY, 0, Math.max(0.65, scaleY), 0, 0);
+
+      ctx.shadowColor = "rgba(0,0,0,0.45)";
+      ctx.shadowBlur = 24;
+      ctx.shadowOffsetX = 10;
+      ctx.shadowOffsetY = 16;
+      ctx.fillStyle = frameColorEl.value;
+      ctx.fillRect(-artW / 2 - border, -artH / 2 - border, artW + border * 2, artH + border * 2);
+
+      ctx.shadowColor = "transparent";
+      ctx.drawImage(artImg, -artW / 2, -artH / 2, artW, artH);
+      ctx.restore();
+
+      // Filigrane diagonal "SIMULATION" incrusté irréversiblement dans l'image
+      const op = Number(wmOpacityEl.value) / 100;
+      ctx.save();
+      ctx.translate(w / 2, h / 2);
+      ctx.rotate((-28 * Math.PI) / 180);
+      ctx.font = "800 42px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = `rgba(255, 255, 255, ${op})`;
+      ctx.strokeStyle = `rgba(15, 23, 42, ${op * 0.65})`;
+      ctx.lineWidth = 1.5;
+
+      for (let y = -h; y <= h; y += 150) {
+        for (let x = -w; x <= w; x += 360) {
+          ctx.fillText("SIMULATION", x, y);
+          ctx.strokeText("SIMULATION", x, y);
+        }
+      }
+      ctx.restore();
+
+      // Bandeau discret coin inférieur droit
+      ctx.fillStyle = "rgba(15, 23, 42, 0.75)";
+      ctx.fillRect(w - 250, h - 46, 232, 32);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+      ctx.font = "700 13px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("OEUVRALIS • SIMULATION", w - 134, h - 25);
+
+      const link = document.createElement("a");
+      link.download = "oeuvralis-simulation.png";
+      link.href = canvas.toDataURL("image/png");
+      link.click();
+    });
+  </script>
+</body>
+</html>
