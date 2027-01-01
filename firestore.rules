@@ -25,6 +25,7 @@ rules_version = '2';
 //   - status: string (required, enum: 'available', 'pending_review', 'reserved', 'sold', 'archived')
 //   - categorie: string (optional, enum: 'paysage', 'abstrait', 'contemporain', 'sculpture', 'patrimoine', 'autre')
 //   - image_key: string (optional, 1..64 chars) - Curated image asset key
+//   - image_url: string (optional, <= 160 chars, pattern '^/api/media/artworks/[a-f0-9]{32}[.]jpg$') - Uploaded artwork photo path
 //   - source_b2b: bool (optional) - Originated from B2B inventory
 //   - createdAt: string (required, immutable, ISO 8601, <= 64 chars)
 //
@@ -150,6 +151,7 @@ service cloud.firestore {
                'status',
                'categorie',
                'image_key',
+               'image_url',
                'source_b2b',
                'createdAt'
              ]) &&
@@ -190,6 +192,10 @@ service cloud.firestore {
               (data.categorie is string &&
                data.categorie in ['paysage', 'abstrait', 'contemporain', 'sculpture', 'patrimoine', 'autre'])) &&
              isValidOptionalString(data, 'image_key', 1, 64) &&
+             (!('image_url' in data) ||
+              (data.image_url is string &&
+               data.image_url.size() <= 160 &&
+               data.image_url.matches('^/api/media/artworks/[a-f0-9]{32}[.]jpg$'))) &&
              (!('source_b2b' in data) || data.source_b2b is bool) &&
              isValidDateString(data.createdAt);
     }

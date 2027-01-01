@@ -54,6 +54,20 @@ export interface AnalysisResult {
   avertissement_legal: string;
 }
 
+export interface ArtworkSaleDraft {
+  artiste: string;
+  titre: string;
+  medium: string;
+  dimensions: string;
+  prixCad: number;
+  indiceConfiance: number;
+  frameIncluded: boolean;
+  frameComposition: string;
+  provenanceNotes: string;
+  photoFile: File | null;
+  photoPreviewUrl: string | null;
+}
+
 export interface B2BInventoryItem {
   id: string;
   reference: string;

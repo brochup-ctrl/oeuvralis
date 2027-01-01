@@ -33,6 +33,7 @@ import {
 } from "@/lib/firebase";
 import {
   Artwork,
+  ArtworkSaleDraft,
   B2BInventoryItem,
   Lang,
   PortalTab,
@@ -162,6 +163,7 @@ export default function OeuvralisPortal() {
   const [quickViewArtwork, setQuickViewArtwork] = useState<Artwork | null>(null);
   const [escrowArtwork, setEscrowArtwork] = useState<Artwork | null>(null);
   const [submitOpen, setSubmitOpen] = useState<boolean>(false);
+  const [saleDraft, setSaleDraft] = useState<ArtworkSaleDraft | null>(null);
   const [b2bItems, setB2BItems] = useState<B2BInventoryItem[]>([]);
 
   const [category, setCategory] = useState<(typeof CATEGORY_KEYS)[number]>("all");
@@ -694,7 +696,14 @@ export default function OeuvralisPortal() {
         )}
 
         {activeTab === "analyzer" && (
-          <ArtworkAnalyzer lang={lang} onAddToB2B={handleAddB2BItem} />
+          <ArtworkAnalyzer
+            lang={lang}
+            onAddToB2B={handleAddB2BItem}
+            onPrefillSale={(draft) => {
+              setSaleDraft(draft);
+              setSubmitOpen(true);
+            }}
+          />
         )}
 
         {activeTab === "b2b" && (
@@ -837,7 +846,11 @@ export default function OeuvralisPortal() {
       <SubmitArtworkDialog
         lang={lang}
         open={submitOpen}
-        onClose={() => setSubmitOpen(false)}
+        initialDraft={saleDraft}
+        onClose={() => {
+          setSubmitOpen(false);
+          setSaleDraft(null);
+        }}
         onSubmitted={(created, isPendingReview) => {
           if (!isPendingReview) {
             setArtworks((prev) => [created, ...prev.filter((a) => a.id !== created.id)]);

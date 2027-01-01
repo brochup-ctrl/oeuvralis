@@ -21,6 +21,7 @@
         "status": { "type": "string", "maxLength": 32 },
         "categorie": { "type": "string", "maxLength": 40 },
         "image_key": { "type": "string", "maxLength": 64 },
+        "image_url": { "type": "string", "maxLength": 160, "pattern": "^/api/media/artworks/[a-f0-9]{32}[.]jpg$" },
         "source_b2b": { "type": "boolean" },
         "createdAt": { "type": "string", "maxLength": 64 }
       },

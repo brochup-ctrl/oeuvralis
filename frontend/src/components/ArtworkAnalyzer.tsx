@@ -9,13 +9,15 @@ import {
   ScanSearch,
   ShieldAlert,
   Sparkles,
+  Store,
 } from "lucide-react";
 import { dictionary, formatCAD } from "@/lib/i18n";
-import { AnalysisResult, B2BInventoryItem, Lang } from "@/lib/types";
+import { AnalysisResult, ArtworkSaleDraft, B2BInventoryItem, Lang } from "@/lib/types";
 
 interface ArtworkAnalyzerProps {
   lang: Lang;
   onAddToB2B: (item: B2BInventoryItem) => void;
+  onPrefillSale: (draft: ArtworkSaleDraft) => void;
 }
 
 interface FramePreset {
@@ -37,7 +39,7 @@ const FRAME_COMPOSITIONS: FramePreset[] = [
   { id: "custom", labelFr: "Autre composition (préciser manuellement)", labelEn: "Other composition (specify manually)", minCad: 80, maxCad: 250 },
 ];
 
-export default function ArtworkAnalyzer({ lang, onAddToB2B }: ArtworkAnalyzerProps) {
+export default function ArtworkAnalyzer({ lang, onAddToB2B, onPrefillSale }: ArtworkAnalyzerProps) {
   const t = dictionary[lang].analyzer;
   const uid = useId();
 
@@ -544,17 +546,45 @@ export default function ArtworkAnalyzer({ lang, onAddToB2B }: ArtworkAnalyzerPro
                 </p>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--border)] pt-5">
-                <p className="max-w-md text-[11px] text-[var(--ink-muted)]">{result.avertissement_legal}</p>
-                <button
-                  type="button"
-                  onClick={handleSendToB2B}
-                  disabled={sentToB2B}
-                  className="inline-flex min-h-[44px] items-center gap-2 border border-[var(--ink)] bg-transparent px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ink)] transition hover:bg-[var(--ink)] hover:text-[var(--bg)] disabled:opacity-50"
-                >
-                  <FilePlus2 className="h-4 w-4" aria-hidden="true" />
-                  {sentToB2B ? t.addedToB2B : t.sendToB2B}
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-5">
+                <p className="max-w-sm text-[11px] text-[var(--ink-muted)]">{result.avertissement_legal}</p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const midArtwork = Math.round(
+                        ((result.fourchette_prix_cad?.min || 0) + (result.fourchette_prix_cad?.max || 0)) / 2
+                      );
+                      const midFrame = Math.round((effectiveFrameMin + effectiveFrameMax) / 2);
+                      onPrefillSale({
+                        artiste: result.artiste_detecte || "",
+                        titre: result.titre || "",
+                        medium: result.medium || "",
+                        dimensions: result.dimensions_estimees || "",
+                        prixCad: Math.max(100, midArtwork + midFrame),
+                        indiceConfiance: result.indice_confiance || 85,
+                        frameIncluded: Boolean(result.cadre?.present),
+                        frameComposition: result.cadre?.composition || "",
+                        provenanceNotes: result.ocr_annotations?.join(" · ") || "",
+                        photoFile: frontFile,
+                        photoPreviewUrl: frontPreview,
+                      });
+                    }}
+                    className="inline-flex min-h-[44px] items-center gap-2 bg-[var(--ink)] px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--bg)] transition hover:bg-[var(--accent)] hover:text-white"
+                  >
+                    <Store className="h-4 w-4" aria-hidden="true" />
+                    {lang === "fr" ? "Pré-remplir & mettre en vente" : "Pre-fill & List for Sale"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSendToB2B}
+                    disabled={sentToB2B}
+                    className="inline-flex min-h-[44px] items-center gap-2 border border-[var(--ink)] bg-transparent px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ink)] transition hover:bg-[var(--ink)] hover:text-[var(--bg)] disabled:opacity-50"
+                  >
+                    <FilePlus2 className="h-4 w-4" aria-hidden="true" />
+                    {sentToB2B ? t.addedToB2B : t.sendToB2B}
+                  </button>
+                </div>
               </div>
             </div>
           )}

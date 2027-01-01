@@ -2,7 +2,7 @@
 
 import React, { useEffect, useId, useRef, useState } from "react";
 import { addDoc, collection } from "firebase/firestore";
-import { CheckCircle2, ExternalLink, PlusCircle, X } from "lucide-react";
+import { CheckCircle2, ExternalLink, ImagePlus, Lock, PlusCircle, X } from "lucide-react";
 import {
   OperationType,
   auth,
@@ -10,11 +10,12 @@ import {
   handleFirestoreError,
   signInWithGoogle,
 } from "@/lib/firebase";
-import { Artwork, Lang } from "@/lib/types";
+import { Artwork, ArtworkSaleDraft, Lang } from "@/lib/types";
 
 interface SubmitArtworkDialogProps {
   lang: Lang;
   open: boolean;
+  initialDraft?: ArtworkSaleDraft | null;
   onClose: () => void;
   onSubmitted: (artwork: Artwork, isPendingReview: boolean) => void;
 }
@@ -31,6 +32,7 @@ const ARTWORK_TYPES = [
 export default function SubmitArtworkDialog({
   lang,
   open,
+  initialDraft,
   onClose,
   onSubmitted,
 }: SubmitArtworkDialogProps) {
@@ -38,7 +40,7 @@ export default function SubmitArtworkDialog({
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const isFr = lang === "fr";
 
-  const [categorie, setCategorie] = useState<string>("sculpture");
+  const [categorie, setCategorie] = useState<string>("contemporain");
   const [artiste, setArtiste] = useState("");
   const [titre, setTitre] = useState("");
   const [annee, setAnnee] = useState(String(new Date().getFullYear()));
@@ -48,10 +50,15 @@ export default function SubmitArtworkDialog({
   const [frameOrBase, setFrameOrBase] = useState<"none" | "included">("none");
   const [frameComposition, setFrameComposition] = useState("");
   const [prixCad, setPrixCad] = useState("");
+  const [indiceConfiance, setIndiceConfiance] = useState<number>(85);
   const [regionQc, setRegionQc] = useState("Montréal, QC");
   const [provenance, setProvenance] = useState("");
 
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+
   const [loading, setLoading] = useState(false);
+  const [loadingStep, setLoadingStep] = useState("");
   const [error, setError] = useState("");
   const [externalAuthUrl, setExternalAuthUrl] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState("");
@@ -59,17 +66,37 @@ export default function SubmitArtworkDialog({
   useEffect(() => {
     const dlg = dialogRef.current;
     if (!dlg) return;
-    if (open && !dlg.open) {
+    if (open) {
       setError("");
       setSuccessMsg("");
       setExternalAuthUrl(null);
-      dlg.showModal();
-    } else if (!open && dlg.open) {
+      if (initialDraft) {
+        setArtiste(initialDraft.artiste || "");
+        setTitre(initialDraft.titre || "");
+        setMedium(initialDraft.medium || "");
+        setDimensions(initialDraft.dimensions || "");
+        setPrixCad(initialDraft.prixCad > 0 ? String(Math.round(initialDraft.prixCad)) : "");
+        setIndiceConfiance(initialDraft.indiceConfiance || 85);
+        setFrameOrBase(initialDraft.frameIncluded ? "included" : "none");
+        setFrameComposition(initialDraft.frameComposition || "");
+        setProvenance(initialDraft.provenanceNotes || "");
+        setPhotoFile(initialDraft.photoFile);
+        setPhotoPreview(initialDraft.photoPreviewUrl);
+      }
+      if (!dlg.open) dlg.showModal();
+    } else if (dlg.open) {
       dlg.close();
     }
-  }, [open]);
+  }, [open, initialDraft]);
 
   const is3D = categorie === "sculpture" || categorie === "autre";
+
+  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0] || null;
+    setPhotoFile(f);
+    setPhotoPreview(f ? URL.createObjectURL(f) : null);
+    setError("");
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,6 +115,7 @@ export default function SubmitArtworkDialog({
     setExternalAuthUrl(null);
 
     try {
+      setLoadingStep(isFr ? "Vérification du compte…" : "Checking account…");
       let currentUser = auth.currentUser;
       if (!currentUser) {
         const signInRes = await signInWithGoogle();
@@ -112,7 +140,30 @@ export default function SubmitArtworkDialog({
         currentUser = signInRes.user;
       }
 
-      const needsHuman = priceNum >= 2500;
+      // 1. Upload real artwork photo to Cloud Storage (EXIF/GPS stripped server-side)
+      let uploadedImageUrl: string | undefined;
+      if (photoFile) {
+        setLoadingStep(
+          isFr
+            ? "Nettoyage EXIF/GPS et envoi vers Cloud Storage…"
+            : "Stripping EXIF/GPS and uploading to Cloud Storage…"
+        );
+        const uploadForm = new FormData();
+        uploadForm.append("file", photoFile);
+        const uploadRes = await fetch("/api/upload-artwork-photo", {
+          method: "POST",
+          body: uploadForm,
+        });
+        const uploadData = await uploadRes.json().catch(() => ({}));
+        if (!uploadRes.ok || !uploadData.imageUrl) {
+          throw new Error(uploadData.detail || "Erreur lors du téléversement de la photo.");
+        }
+        uploadedImageUrl = String(uploadData.imageUrl);
+      }
+
+      setLoadingStep(isFr ? "Enregistrement dans Cloud Firestore…" : "Saving to Cloud Firestore…");
+      const safeConfidence = Math.max(0, Math.min(100, Math.round(indiceConfiance || 85)));
+      const needsHuman = priceNum >= 2500 || safeConfidence < 70;
       const fullMedium = [
         medium.trim(),
         poidsEdition.trim() ? `(${poidsEdition.trim()})` : "",
@@ -128,7 +179,7 @@ export default function SubmitArtworkDialog({
         .join(" · ")
         .slice(0, 160);
 
-      const payload = {
+      const payload: Record<string, unknown> = {
         ownerUid: currentUser.uid,
         titre: titre.trim().slice(0, 160),
         artiste: artiste.trim().slice(0, 120),
@@ -140,7 +191,7 @@ export default function SubmitArtworkDialog({
         region_qc: (regionQc.trim() || "Québec, QC").slice(0, 120),
         provenance_fr: (provenance.trim() || "Collection particulière — Vendeur vérifié").slice(0, 240),
         provenance_en: (provenance.trim() || "Private collection — Verified seller").slice(0, 240),
-        indice_confiance: 85,
+        indice_confiance: safeConfidence,
         validation_humaine_requise: needsHuman,
         status: needsHuman ? "pending_review" : "available",
         categorie,
@@ -148,19 +199,25 @@ export default function SubmitArtworkDialog({
         source_b2b: false,
         createdAt: new Date().toISOString(),
       };
+      if (uploadedImageUrl) {
+        payload.image_url = uploadedImageUrl;
+      }
 
       const docRef = await addDoc(collection(db, "artworks"), payload);
-      const created: Artwork = { id: docRef.id, ...payload };
+      const created: Artwork = {
+        id: docRef.id,
+        ...(payload as Omit<Artwork, "id">),
+      };
       onSubmitted(created, needsHuman);
 
       setSuccessMsg(
         needsHuman
           ? isFr
-            ? `« ${created.titre} » a été enregistrée dans Firestore en statut pending_review (contre-expertise humaine requise au-delà de 2 500 $ CA).`
-            : `"${created.titre}" was saved to Firestore with status pending_review (human appraisal required above CAD $2,500).`
+            ? `« ${created.titre} » a été enregistrée (photo nettoyée EXIF/GPS dans Cloud Storage) en statut pending_review (contre-expertise requise au-delà de 2 500 $ CA).`
+            : `"${created.titre}" saved (EXIF/GPS-stripped photo in Cloud Storage) with status pending_review (human appraisal required above CAD $2,500).`
           : isFr
-            ? `« ${created.titre} » a été publiée dans Cloud Firestore et apparaît maintenant dans le catalogue.`
-            : `"${created.titre}" has been published to Cloud Firestore and is now live in the catalogue.`
+            ? `« ${created.titre} » a été publiée dans Cloud Firestore${uploadedImageUrl ? " avec sa photo réelle Cloud Storage" : ""} et apparaît maintenant dans le catalogue.`
+            : `"${created.titre}" published to Cloud Firestore${uploadedImageUrl ? " with its real Cloud Storage photo" : ""} and is now live in the catalogue.`
       );
 
       setArtiste("");
@@ -171,6 +228,8 @@ export default function SubmitArtworkDialog({
       setFrameComposition("");
       setPrixCad("");
       setProvenance("");
+      setPhotoFile(null);
+      setPhotoPreview(null);
     } catch (err) {
       try {
         handleFirestoreError(err, OperationType.CREATE, "artworks");
@@ -179,6 +238,7 @@ export default function SubmitArtworkDialog({
       }
     } finally {
       setLoading(false);
+      setLoadingStep("");
     }
   };
 
@@ -187,7 +247,7 @@ export default function SubmitArtworkDialog({
       ref={dialogRef}
       aria-labelledby={`${uid}-title`}
       onClose={onClose}
-      style={{ maxWidth: "min(94vw, 760px)" }}
+      style={{ maxWidth: "min(94vw, 780px)" }}
     >
       <div className="p-6 sm:p-8 space-y-5">
         <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] pb-4">
@@ -234,6 +294,39 @@ export default function SubmitArtworkDialog({
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
+            {/* Real Photo Upload -> Cloud Storage (EXIF/GPS stripped) */}
+            <div className="border border-[var(--border)] bg-[var(--surface-elevated)] p-4 space-y-2.5">
+              <label
+                htmlFor={`${uid}-photo`}
+                className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink)]"
+              >
+                <ImagePlus className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+                {isFr ? "Photo principale de l'œuvre (Cloud Storage)" : "Primary Artwork Photo (Cloud Storage)"}
+              </label>
+              <input
+                id={`${uid}-photo`}
+                type="file"
+                accept="image/*"
+                onChange={handlePhotoChange}
+                className="w-full text-xs text-[var(--ink-muted)] file:mr-3 file:border-0 file:bg-[var(--ink)] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[var(--bg)]"
+              />
+              {photoPreview && (
+                <div className="mt-2 flex items-center gap-4">
+                  <img
+                    src={photoPreview}
+                    alt={isFr ? "Aperçu de l'œuvre" : "Artwork preview"}
+                    className="h-24 w-28 border border-[var(--border)] object-cover"
+                  />
+                  <p className="flex items-center gap-1.5 text-[11px] text-[var(--ink-secondary)]">
+                    <Lock className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                    {isFr
+                      ? "Les métadonnées EXIF et coordonnées GPS seront supprimées automatiquement avant stockage (Loi 25)."
+                      : "EXIF metadata and GPS coordinates will be stripped automatically before storage (Law 25)."}
+                  </p>
+                </div>
+              )}
+            </div>
+
             <div className="space-y-1.5">
               <label htmlFor={`${uid}-cat`} className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink-secondary)]">
                 {isFr ? "Type d'œuvre *" : "Artwork Type *"}
@@ -450,8 +543,8 @@ export default function SubmitArtworkDialog({
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
               <p className="text-[11px] text-[var(--ink-muted)]">
                 {isFr
-                  ? "Les œuvres ≥ 2 500 $ CA passent automatiquement en vérification humaine (pending_review)."
-                  : "Works ≥ CAD $2,500 automatically enter human appraisal (pending_review)."}
+                  ? "Les œuvres ≥ 2 500 $ CA passent en vérification humaine (pending_review)."
+                  : "Works ≥ CAD $2,500 enter human appraisal (pending_review)."}
               </p>
               <button
                 type="submit"
@@ -460,8 +553,8 @@ export default function SubmitArtworkDialog({
               >
                 <PlusCircle className="h-4 w-4" aria-hidden="true" />
                 {loading
-                  ? isFr ? "Publication…" : "Submitting…"
-                  : isFr ? "Publier l'œuvre (Firestore)" : "Publish Artwork (Firestore)"}
+                  ? loadingStep || (isFr ? "Publication…" : "Submitting…")
+                  : isFr ? "Publier l'œuvre (Cloud Storage + Firestore)" : "Publish Artwork"}
               </button>
             </div>
           </form>
