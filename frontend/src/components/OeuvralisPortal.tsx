@@ -204,7 +204,13 @@ export default function OeuvralisPortal() {
       q,
       (snap) => {
         const remote = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Artwork, "id">) }));
-        setArtworks([...remote, ...CURATED_ARTWORKS]);
+        if (remote.length > 0) {
+          remote.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+          setArtworks(remote);
+          setSelectedArtwork((prev) => (remote.some((r) => r.id === prev.id) ? prev : remote[0]));
+        } else {
+          setArtworks(CURATED_ARTWORKS);
+        }
       },
       (err) => {
         try {

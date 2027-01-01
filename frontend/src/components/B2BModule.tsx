@@ -590,12 +590,14 @@ export default function B2BModule({
                       {item.sellerEmail && (
                         <a
                           href={`mailto:${item.sellerEmail}?subject=${encodeURIComponent(
-                            `Oeuvralis — Validation de « ${item.titre} »`
+                            `Oeuvralis — Validation & virement Interac pour « ${item.titre} »`
+                          )}&body=${encodeURIComponent(
+                            `Bonjour ${item.sellerName || ""},\n\nMerci pour votre soumission sur Oeuvralis :\n- Œuvre : ${item.titre} (${item.artiste})\n- Dimensions : ${item.dimensions_cm}\n- Prix demandé : ${item.prix_cad} $ CA\n\nAvant d'autoriser la publication au catalogue public, veuillez :\n1. Effectuer le virement Interac des frais de validation / mise en ligne à l'adresse : brochu.p@gmail.com\n2. Nous transmettre toute précision complémentaire (facture d'origine, certificat, état du cadre ou dimensions exactes).\n\nDès réception, votre œuvre sera publiée et visible sur https://oeuvralis-quebec.cloud.run.\n\nCordialement,\nOeuvralis`
                           )}`}
-                          className="inline-flex items-center gap-1 font-medium text-[var(--accent)] underline-offset-2 hover:underline"
+                          className="inline-flex items-center gap-1.5 border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent)] transition hover:bg-[var(--accent)] hover:text-white"
                         >
                           <Mail className="h-3 w-3" aria-hidden="true" />
-                          {item.sellerEmail}
+                          {isFr ? `Demande Interac (${item.sellerEmail})` : `Send Interac Email (${item.sellerEmail})`}
                         </a>
                       )}
                     </div>

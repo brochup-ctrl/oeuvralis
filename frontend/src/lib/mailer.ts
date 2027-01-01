@@ -1,0 +1,74 @@
+import nodemailer from "nodemailer";
+
+export const ADMIN_EMAIL = (process.env.B2B_ADMIN_EMAIL || "brochu.p@gmail.com").trim();
+export const PORTAL_BASE_URL = (
+  process.env.PUBLIC_PORTAL_URL || "https://oeuvralis-quebec.cloud.run"
+).trim();
+
+export interface AdminEmailPayload {
+  subject: string;
+  text: string;
+  html: string;
+  replyTo?: string;
+}
+
+export interface AdminEmailResult {
+  sent: boolean;
+  provider?: "smtp" | "resend";
+  to: string;
+  note?: string;
+}
+
+export async function sendAdminEmail(payload: AdminEmailPayload): Promise<AdminEmailResult> {
+  // Option 1: Gmail / SMTP App Password (preferred — SMTP_USER + SMTP_PASS)
+  const smtpUser = (process.env.SMTP_USER || ADMIN_EMAIL).trim();
+  const smtpPass = (process.env.SMTP_PASS || "").replace(/\s+/g, "").trim();
+  if (smtpUser && smtpPass) {
+    const port = Number(process.env.SMTP_PORT || 465);
+    const transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST || "smtp.gmail.com",
+      port,
+      secure: port === 465,
+      auth: { user: smtpUser, pass: smtpPass },
+    });
+    await transporter.sendMail({
+      from: process.env.EMAIL_FROM || `"Oeuvralis" <${smtpUser}>`,
+      to: ADMIN_EMAIL,
+      replyTo: payload.replyTo || undefined,
+      subject: payload.subject,
+      text: payload.text,
+      html: payload.html,
+    });
+    return { sent: true, provider: "smtp", to: ADMIN_EMAIL };
+  }
+
+  // Option 2: Resend API fallback (if RESEND_API_KEY is configured)
+  const resendKey = (process.env.RESEND_API_KEY || "").trim();
+  if (resendKey) {
+    const fromAddr = process.env.EMAIL_FROM || "Oeuvralis <onboarding@resend.dev>";
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${resendKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: fromAddr,
+        to: [ADMIN_EMAIL],
+        reply_to: payload.replyTo || undefined,
+        subject: payload.subject,
+        text: payload.text,
+        html: payload.html,
+      }),
+    });
+    if (r.ok) {
+      return { sent: true, provider: "resend", to: ADMIN_EMAIL };
+    }
+  }
+
+  return {
+    sent: false,
+    to: ADMIN_EMAIL,
+    note: "Configurez SMTP_PASS (mot de passe d'application Gmail) dans Secret Manager pour l'envoi courriel automatique.",
+  };
+}

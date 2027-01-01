@@ -72,7 +72,7 @@ export async function POST(req: NextRequest) {
     }
 
     const apiKey = (process.env.GEMINI_API_KEY || "").trim();
-    const modelName = process.env.GEMINI_MODEL || "gemini-helium";
+    const modelName = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 
     if (!apiKey || apiKey === "votre_cle_ici") {
       return NextResponse.json(
@@ -111,30 +111,30 @@ export async function POST(req: NextRequest) {
 
     const prompt =
       `Tu es un assistant expert du marché secondaire des arts visuels au Québec pour Oeuvralis. Réponds en ${targetLang}. ` +
-      "Analyse la photo du recto (et du verso si fournie) : OCR des signatures/étiquettes, médium, dimensions estimées, état physique, anomalies visibles, indice de confiance (0 à 100) et fourchette de prix de l'œuvre seule en CAD. " +
+      "Analyse la photo du recto (et du verso si fournie) : OCR des signatures/étiquettes, médium, dimensions estimées (en pouces), état physique, anomalies visibles, indice de confiance (0 à 100) et fourchette de prix de l'œuvre seule en CAD. " +
       `${frameDirective} ` +
       `Ne certifie jamais légalement l'authenticité. Indice vendeur : '${artistHint || "aucun"}'.`;
 
-    const inputItems: Array<Record<string, unknown>> = [
-      { type: "text", text: prompt },
-      { type: "image", data: cleanFront.toString("base64"), mime_type: "image/jpeg" },
+    const parts: Array<
+      { text: string } | { inlineData: { data: string; mimeType: string } }
+    > = [
+      { text: prompt },
+      { inlineData: { data: cleanFront.toString("base64"), mimeType: "image/jpeg" } },
     ];
     if (cleanBack) {
-      inputItems.push({ type: "image", data: cleanBack.toString("base64"), mime_type: "image/jpeg" });
+      parts.push({ inlineData: { data: cleanBack.toString("base64"), mimeType: "image/jpeg" } });
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const interaction = await (ai as any).interactions.create({
+    const response = await ai.models.generateContent({
       model: modelName,
-      input: inputItems,
-      response_format: {
-        type: "text",
-        mime_type: "application/json",
-        schema: ARTWORK_ANALYSIS_SCHEMA,
+      contents: [{ role: "user", parts }],
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: ARTWORK_ANALYSIS_SCHEMA,
       },
     });
 
-    const parsed = JSON.parse(interaction.output_text || "{}");
+    const parsed = JSON.parse(response.text || "{}");
 
     // Apply explicit user overrides for frame if provided
     if (isFramed === "no") {

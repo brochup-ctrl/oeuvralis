@@ -63,6 +63,11 @@ export default function SubmitArtworkDialog({
   const [error, setError] = useState("");
   const [externalAuthUrl, setExternalAuthUrl] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState("");
+  const [adminDirectPublish, setAdminDirectPublish] = useState(true);
+  const isAdminUser = Boolean(
+    auth.currentUser?.email &&
+      auth.currentUser.email.toLowerCase() === "brochu.p@gmail.com"
+  );
 
   useEffect(() => {
     const dlg = dialogRef.current;
@@ -185,10 +190,13 @@ export default function SubmitArtworkDialog({
         ? `${baseDim} | ${isFr ? "Hors tout" : "Overall"}: ${dimensionsHorsTout.trim()}`
         : baseDim;
 
+      const isAdminCaller = Boolean(
+        currentUser.email && currentUser.email.toLowerCase() === "brochu.p@gmail.com"
+      );
+      const publishDirectly = isAdminCaller && adminDirectPublish;
+
       const payload: Record<string, unknown> = {
         ownerUid: currentUser.uid,
-        sellerEmail: (currentUser.email || "").slice(0, 160),
-        sellerName: (currentUser.displayName || "Vendeur").slice(0, 120),
         titre: titre.trim().slice(0, 160),
         artiste: artiste.trim().slice(0, 120),
         annee: (annee.trim() || String(new Date().getFullYear())).slice(0, 16),
@@ -200,13 +208,17 @@ export default function SubmitArtworkDialog({
         provenance_fr: (provenance.trim() || "Collection particulière — Vendeur vérifié").slice(0, 240),
         provenance_en: (provenance.trim() || "Private collection — Verified seller").slice(0, 240),
         indice_confiance: safeConfidence,
-        validation_humaine_requise: true,
-        status: "pending_review",
+        validation_humaine_requise: !publishDirectly,
+        status: publishDirectly ? "available" : "pending_review",
         categorie,
         image_key: categorie === "sculpture" ? "boreal" : categorie === "autre" ? "vieuxport" : "charlevoix",
         source_b2b: false,
         createdAt: new Date().toISOString(),
       };
+      if (!publishDirectly) {
+        payload.sellerEmail = (currentUser.email || "").slice(0, 160);
+        payload.sellerName = (currentUser.displayName || "Vendeur").slice(0, 120);
+      }
       if (uploadedImageUrl) {
         payload.image_url = uploadedImageUrl;
       }
@@ -217,32 +229,38 @@ export default function SubmitArtworkDialog({
         ...(payload as Omit<Artwork, "id">),
       };
 
-      // Trigger admin email notification to brochu.p@gmail.com
-      await fetch("/api/notify-submission", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          artworkId: docRef.id,
-          artiste: created.artiste,
-          titre: created.titre,
-          categorie: created.categorie,
-          medium: created.medium_fr,
-          dimensions: created.dimensions_cm,
-          prixCad: created.prix_cad,
-          regionQc: created.region_qc,
-          provenance: created.provenance_fr,
-          sellerEmail: currentUser.email || "",
-          sellerName: currentUser.displayName || "",
-          imageUrl: uploadedImageUrl || "",
-        }),
-      }).catch(() => null);
+      if (!publishDirectly) {
+        // Trigger admin email notification to brochu.p@gmail.com
+        await fetch("/api/notify-submission", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            artworkId: docRef.id,
+            artiste: created.artiste,
+            titre: created.titre,
+            categorie: created.categorie,
+            medium: created.medium_fr,
+            dimensions: created.dimensions_cm,
+            prixCad: created.prix_cad,
+            regionQc: created.region_qc,
+            provenance: created.provenance_fr,
+            sellerEmail: currentUser.email || "",
+            sellerName: currentUser.displayName || "",
+            imageUrl: uploadedImageUrl || "",
+          }),
+        }).catch(() => null);
+      }
 
-      onSubmitted(created, true);
+      onSubmitted(created, !publishDirectly);
 
       setSuccessMsg(
-        isFr
-          ? `Votre demande pour « ${created.titre} » a été transmise à l'administrateur Oeuvralis (statut : en attente de validation). Vous serez contacté pour compléter l'analyse et confirmer la mise en ligne.`
-          : `Your submission for "${created.titre}" has been sent to the Oeuvralis administrator for review, final appraisal, and approval before publication.`
+        publishDirectly
+          ? isFr
+            ? `« ${created.titre} » est maintenant publiée en direct au catalogue public (les œuvres vitrines fictives sont automatiquement masquées).`
+            : `"${created.titre}" is now live in the public catalogue (fictitious showcase works are automatically hidden).`
+          : isFr
+            ? `Votre demande pour « ${created.titre} » a été transmise à l'administrateur Oeuvralis (en attente de validation). Vous recevrez les instructions par courriel (virement Interac et validation finale) avant la publication.`
+            : `Your submission for "${created.titre}" has been sent to the Oeuvralis administrator for review. Interac e-Transfer and final validation details will be emailed before listing.`
       );
 
       setArtiste("");
@@ -587,11 +605,31 @@ export default function SubmitArtworkDialog({
               </div>
             )}
 
+            {isAdminUser && (
+              <label className="flex cursor-pointer items-center gap-2.5 border border-[var(--accent)]/40 bg-[var(--accent-soft)] p-3 text-xs text-[var(--ink)]">
+                <input
+                  type="checkbox"
+                  checked={adminDirectPublish}
+                  onChange={(e) => setAdminDirectPublish(e.target.checked)}
+                  className="h-4 w-4 accent-[var(--accent)]"
+                />
+                <span>
+                  {isFr
+                    ? "Mode Admin (brochu.p@gmail.com) : publier directement au catalogue public sans passer par la file de validation."
+                    : "Admin Mode (brochu.p@gmail.com): publish directly to the public catalogue without review queue."}
+                </span>
+              </label>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
               <p className="text-[11px] text-[var(--ink-muted)]">
-                {isFr
-                  ? "Toute soumission est vérifiée par l'administrateur Oeuvralis (analyse et frais) avant publication."
-                  : "Every submission is reviewed by the Oeuvralis administrator before public listing."}
+                {isAdminUser && adminDirectPublish
+                  ? isFr
+                    ? "Publication immédiate au catalogue (les œuvres vitrines fictives seront masquées automatiquement)."
+                    : "Immediate catalogue publication (fictitious showcase works will hide automatically)."
+                  : isFr
+                    ? "Soumission transmise à Oeuvralis pour validation, analyse finale et instructions de virement Interac avant publication."
+                    : "Submission sent to Oeuvralis for validation, final appraisal, and Interac e-Transfer instructions before listing."}
               </p>
               <button
                 type="submit"
@@ -601,7 +639,9 @@ export default function SubmitArtworkDialog({
                 <PlusCircle className="h-4 w-4" aria-hidden="true" />
                 {loading
                   ? loadingStep || (isFr ? "Transmission…" : "Submitting…")
-                  : isFr ? "Soumettre pour validation" : "Submit for Approval"}
+                  : isAdminUser && adminDirectPublish
+                    ? isFr ? "Publier directement au catalogue" : "Publish Directly to Catalogue"
+                    : isFr ? "Soumettre pour validation" : "Submit for Approval"}
               </button>
             </div>
           </form>
