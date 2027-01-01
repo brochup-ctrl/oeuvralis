@@ -6,6 +6,8 @@
       "type": "object",
       "properties": {
         "ownerUid": { "type": "string", "maxLength": 128 },
+        "sellerEmail": { "type": "string", "maxLength": 160 },
+        "sellerName": { "type": "string", "maxLength": 120 },
         "titre": { "type": "string", "maxLength": 160 },
         "artiste": { "type": "string", "maxLength": 120 },
         "annee": { "type": "string", "maxLength": 16 },

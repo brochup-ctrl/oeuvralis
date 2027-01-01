@@ -163,9 +163,8 @@ export default function SubmitArtworkDialog({
         uploadedImageUrl = String(uploadData.imageUrl);
       }
 
-      setLoadingStep(isFr ? "Enregistrement dans Cloud Firestore…" : "Saving to Cloud Firestore…");
+      setLoadingStep(isFr ? "Enregistrement et envoi de la demande pour validation…" : "Saving and notifying admin for review…");
       const safeConfidence = Math.max(0, Math.min(100, Math.round(indiceConfiance || 85)));
-      const needsHuman = priceNum >= 2500 || safeConfidence < 70;
       const fullMedium = [
         medium.trim(),
         poidsEdition.trim() ? `(${poidsEdition.trim()})` : "",
@@ -181,13 +180,15 @@ export default function SubmitArtworkDialog({
         .join(" · ")
         .slice(0, 160);
 
-      const baseDim = dimensions.trim() || (is3D ? "35 × 20 × 20 cm" : "76 × 61 cm");
+      const baseDim = dimensions.trim() || (is3D ? "16 × 10 × 8 po" : "24 × 18 po");
       const combinedDimensions = dimensionsHorsTout.trim()
         ? `${baseDim} | ${isFr ? "Hors tout" : "Overall"}: ${dimensionsHorsTout.trim()}`
         : baseDim;
 
       const payload: Record<string, unknown> = {
         ownerUid: currentUser.uid,
+        sellerEmail: (currentUser.email || "").slice(0, 160),
+        sellerName: (currentUser.displayName || "Vendeur").slice(0, 120),
         titre: titre.trim().slice(0, 160),
         artiste: artiste.trim().slice(0, 120),
         annee: (annee.trim() || String(new Date().getFullYear())).slice(0, 16),
@@ -199,8 +200,8 @@ export default function SubmitArtworkDialog({
         provenance_fr: (provenance.trim() || "Collection particulière — Vendeur vérifié").slice(0, 240),
         provenance_en: (provenance.trim() || "Private collection — Verified seller").slice(0, 240),
         indice_confiance: safeConfidence,
-        validation_humaine_requise: needsHuman,
-        status: needsHuman ? "pending_review" : "available",
+        validation_humaine_requise: true,
+        status: "pending_review",
         categorie,
         image_key: categorie === "sculpture" ? "boreal" : categorie === "autre" ? "vieuxport" : "charlevoix",
         source_b2b: false,
@@ -215,22 +216,40 @@ export default function SubmitArtworkDialog({
         id: docRef.id,
         ...(payload as Omit<Artwork, "id">),
       };
-      onSubmitted(created, needsHuman);
+
+      // Trigger admin email notification to brochu.p@gmail.com
+      await fetch("/api/notify-submission", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          artworkId: docRef.id,
+          artiste: created.artiste,
+          titre: created.titre,
+          categorie: created.categorie,
+          medium: created.medium_fr,
+          dimensions: created.dimensions_cm,
+          prixCad: created.prix_cad,
+          regionQc: created.region_qc,
+          provenance: created.provenance_fr,
+          sellerEmail: currentUser.email || "",
+          sellerName: currentUser.displayName || "",
+          imageUrl: uploadedImageUrl || "",
+        }),
+      }).catch(() => null);
+
+      onSubmitted(created, true);
 
       setSuccessMsg(
-        needsHuman
-          ? isFr
-            ? `« ${created.titre} » a été enregistrée (photo nettoyée EXIF/GPS dans Cloud Storage) en statut pending_review (contre-expertise requise au-delà de 2 500 $ CA).`
-            : `"${created.titre}" saved (EXIF/GPS-stripped photo in Cloud Storage) with status pending_review (human appraisal required above CAD $2,500).`
-          : isFr
-            ? `« ${created.titre} » a été publiée dans Cloud Firestore${uploadedImageUrl ? " avec sa photo réelle Cloud Storage" : ""} et apparaît maintenant dans le catalogue.`
-            : `"${created.titre}" published to Cloud Firestore${uploadedImageUrl ? " with its real Cloud Storage photo" : ""} and is now live in the catalogue.`
+        isFr
+          ? `Votre demande pour « ${created.titre} » a été transmise à l'administrateur Oeuvralis (statut : en attente de validation). Vous serez contacté pour compléter l'analyse et confirmer la mise en ligne.`
+          : `Your submission for "${created.titre}" has been sent to the Oeuvralis administrator for review, final appraisal, and approval before publication.`
       );
 
       setArtiste("");
       setTitre("");
       setMedium("");
       setDimensions("");
+      setDimensionsHorsTout("");
       setPoidsEdition("");
       setFrameComposition("");
       setPrixCad("");
@@ -571,8 +590,8 @@ export default function SubmitArtworkDialog({
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
               <p className="text-[11px] text-[var(--ink-muted)]">
                 {isFr
-                  ? "Les œuvres ≥ 2 500 $ CA passent en vérification humaine (pending_review)."
-                  : "Works ≥ CAD $2,500 enter human appraisal (pending_review)."}
+                  ? "Toute soumission est vérifiée par l'administrateur Oeuvralis (analyse et frais) avant publication."
+                  : "Every submission is reviewed by the Oeuvralis administrator before public listing."}
               </p>
               <button
                 type="submit"
@@ -581,8 +600,8 @@ export default function SubmitArtworkDialog({
               >
                 <PlusCircle className="h-4 w-4" aria-hidden="true" />
                 {loading
-                  ? loadingStep || (isFr ? "Publication…" : "Submitting…")
-                  : isFr ? "Publier l'œuvre (Cloud Storage + Firestore)" : "Publish Artwork"}
+                  ? loadingStep || (isFr ? "Transmission…" : "Submitting…")
+                  : isFr ? "Soumettre pour validation" : "Submit for Approval"}
               </button>
             </div>
           </form>

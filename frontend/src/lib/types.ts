@@ -20,6 +20,10 @@ export interface Artwork {
   image_key: string;
   image_url?: string | null;
   source_b2b?: boolean;
+  status?: string;
+  sellerEmail?: string;
+  sellerName?: string;
+  createdAt?: string;
 }
 
 export interface FrameEvaluation {

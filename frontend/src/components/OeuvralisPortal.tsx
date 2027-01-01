@@ -272,7 +272,16 @@ export default function OeuvralisPortal() {
     { id: "catalogue", label: t.nav.catalogue, icon: <Store className="h-3.5 w-3.5" aria-hidden="true" /> },
     { id: "simulator", label: t.nav.simulator, icon: <Frame className="h-3.5 w-3.5" aria-hidden="true" /> },
     { id: "analyzer", label: t.nav.analyzer, icon: <ScanSearch className="h-3.5 w-3.5" aria-hidden="true" /> },
-    { id: "b2b", label: t.nav.b2b, icon: <Building2 className="h-3.5 w-3.5" aria-hidden="true" /> },
+    {
+      id: "b2b",
+      label: t.nav.b2b,
+      icon:
+        user?.email?.toLowerCase() === "brochu.p@gmail.com" ? (
+          <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
+        ) : (
+          <Lock className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+        ),
+    },
   ];
 
   const spotlight = artworks[0] || CURATED_ARTWORKS[0];
@@ -709,6 +718,7 @@ export default function OeuvralisPortal() {
         {activeTab === "b2b" && (
           <B2BModule
             lang={lang}
+            user={user}
             items={b2bItems}
             onAddItem={handleAddB2BItem}
             onMarkPublished={handleMarkB2BPublished}

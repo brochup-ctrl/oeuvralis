@@ -8,8 +8,27 @@ rules_version = '2';
 //
 // Collection: artworks
 // Document ID: auto-generated (artworkId)
+// Workflow & Access:
+//   - Mandatory seller moderation: non-admin authenticated users may only create
+//     artworks with status == 'pending_review' and validation_humaine_requise == true.
+//   - Public catalogue read: anyone can read artworks with status == 'available';
+//     owners can read their own artworks; verified B2B admin (isB2BAdmin()) can
+//     read all artworks (including the pending_review moderation queue).
+//   - Admin moderation: isB2BAdmin() can create with 'pending_review' or 'available'
+//     (B2B direct publication), can set source_b2b == true, and can update artworks
+//     in ['available', 'pending_review', 'archived'] (e.g. approve pending_review ->
+//     available with validation_humaine_requise == false even if prix_cad >= 2500 or
+//     indice_confiance < 70, or reject pending_review -> archived) without modifying
+//     ownerUid/createdAt or touching/setting 'reserved'/'sold'.
+//   - Owner management: non-admin owners may never keep or set status == 'available'
+//     on update (from 'available' they may only archive without modifying other fields
+//     or re-submit to 'pending_review' with validation_humaine_requise == true), may
+//     never transition out of 'archived', cannot mutate ownerUid, createdAt, or
+//     source_b2b, and cannot set/touch 'reserved'/'sold'.
 // Fields:
 //   - ownerUid: string (required, immutable, 1..128 chars) - Creator UID
+//   - sellerEmail: string (optional, empty or valid email 3..160 chars; non-admin must have email_verified == true and match auth token email if non-empty; must be absent or empty when status == 'available' to prevent PII exposure) - Submitter email for admin review
+//   - sellerName: string (optional, 0..120 chars; must be absent or empty when status == 'available' to prevent PII exposure) - Submitter display name
 //   - titre: string (required, 1..160 chars) - Artwork title
 //   - artiste: string (required, 1..120 chars) - Artist name
 //   - annee: string (optional, 0..16 chars) - Creation year
@@ -21,12 +40,12 @@ rules_version = '2';
 //   - provenance_fr: string (optional, 0..240 chars) - Provenance (FR)
 //   - provenance_en: string (optional, 0..240 chars) - Provenance (EN)
 //   - indice_confiance: int (required, 0..100) - AI confidence score
-//   - validation_humaine_requise: bool (required) - Human review flag
+//   - validation_humaine_requise: bool (required) - Human review flag (admin may clear to false on approval)
 //   - status: string (required, enum: 'available', 'pending_review', 'reserved', 'sold', 'archived')
 //   - categorie: string (optional, enum: 'paysage', 'abstrait', 'contemporain', 'sculpture', 'patrimoine', 'autre')
 //   - image_key: string (optional, 1..64 chars) - Curated image asset key
 //   - image_url: string (optional, <= 160 chars, pattern '^/api/media/artworks/[a-f0-9]{32}[.]jpg$') - Uploaded artwork photo path
-//   - source_b2b: bool (optional) - Originated from B2B inventory
+//   - source_b2b: bool (optional, true restricted to isB2BAdmin(), immutable for non-admin owners) - Originated from B2B inventory
 //   - createdAt: string (required, immutable, ISO 8601, <= 64 chars)
 //
 // Collection: b2bDossiers
@@ -45,7 +64,7 @@ rules_version = '2';
 // Document ID: auto-generated (orderId)
 // Fields (immutable after creation — no client update or delete):
 //   - buyerUid: string (required, 1..128 chars) - Authenticated buyer UID
-//   - artworkId: string (required, 1..128 chars) - Referenced artwork ID
+//   - artworkId: string (required, 1..128 chars) - Referenced artwork ID (existing 'available' artwork with matching prix_cad, or curated showcase ID 'oeu-101'..'oeu-106' with exact showcase price)
 //   - artworkTitle: string (required, 1..160 chars) - Artwork title snapshot
 //   - artist: string (optional, 0..120 chars) - Artist name snapshot
 //   - buyerName: string (required, 1..120 chars) - Buyer full name (PII)
@@ -71,6 +90,14 @@ service cloud.firestore {
 
     function isOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isB2BAdmin() {
+      return isAuthenticated() &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true &&
+             'email' in request.auth.token &&
+             request.auth.token.email == 'brochu.p@gmail.com';
     }
 
     function uidUnchanged(field) {
@@ -127,15 +154,11 @@ service cloud.firestore {
     // Domain Validators
     // ===============================================================
 
-    function requiresHumanReview(data) {
-      return data.prix_cad >= 2500 ||
-             data.indice_confiance < 70 ||
-             data.validation_humaine_requise == true;
-    }
-
     function isValidArtwork(data) {
       return hasOnlyAllowedFields(data, [
                'ownerUid',
+               'sellerEmail',
+               'sellerName',
                'titre',
                'artiste',
                'annee',
@@ -168,6 +191,19 @@ service cloud.firestore {
                'createdAt'
              ]) &&
              validStringLength(data.ownerUid, 1, 128) &&
+             (!('sellerEmail' in data) ||
+              (data.sellerEmail is string &&
+               (data.sellerEmail.size() == 0 ||
+                (isValidEmail(data.sellerEmail) &&
+                 (isB2BAdmin() ||
+                  ('email_verified' in request.auth.token &&
+                   request.auth.token.email_verified == true &&
+                   'email' in request.auth.token &&
+                   data.sellerEmail == request.auth.token.email)))))) &&
+             isValidOptionalString(data, 'sellerName', 0, 120) &&
+             (data.status != 'available' ||
+              ((!('sellerEmail' in data) || data.sellerEmail == '') &&
+               (!('sellerName' in data) || data.sellerName == ''))) &&
              validStringLength(data.titre, 1, 160) &&
              validStringLength(data.artiste, 1, 120) &&
              isValidOptionalString(data, 'annee', 0, 16) &&
@@ -184,7 +220,8 @@ service cloud.firestore {
              data.indice_confiance >= 0 &&
              data.indice_confiance <= 100 &&
              data.validation_humaine_requise is bool &&
-             (!(data.prix_cad >= 2500 || data.indice_confiance < 70) ||
+             (isB2BAdmin() ||
+              !(data.prix_cad >= 2500 || data.indice_confiance < 70) ||
               data.validation_humaine_requise == true) &&
              data.status is string &&
              data.status in ['available', 'pending_review', 'reserved', 'sold', 'archived'] &&
@@ -196,29 +233,41 @@ service cloud.firestore {
               (data.image_url is string &&
                data.image_url.size() <= 160 &&
                data.image_url.matches('^/api/media/artworks/[a-f0-9]{32}[.]jpg$'))) &&
-             (!('source_b2b' in data) || data.source_b2b is bool) &&
+             (!('source_b2b' in data) ||
+              (data.source_b2b is bool && (!data.source_b2b || isB2BAdmin()))) &&
              isValidDateString(data.createdAt);
     }
 
     function isValidArtworkCreateStatus(data) {
-      return requiresHumanReview(data)
-        ? data.status == 'pending_review'
-        : data.status == 'available';
+      return isB2BAdmin()
+        ? data.status in ['pending_review', 'available']
+        : (data.status == 'pending_review' && data.validation_humaine_requise == true);
+    }
+
+    function isValidAdminArtworkUpdateStatus() {
+      return resource.data.status in ['available', 'pending_review', 'archived'] &&
+             request.resource.data.status in ['available', 'pending_review', 'archived'];
     }
 
     function isValidArtworkUpdateStatus() {
       let prev = resource.data.status;
       let next = request.resource.data.status;
-      // Clients may only manage artworks in 'available', 'pending_review', or 'archived'
-      // (never setting or modifying 'reserved'/'sold'), may never transition out of 'archived'
-      // (blocking the two-step 'pending_review' -> 'archived' -> 'available' bypass),
-      // may never self-promote from 'pending_review' to 'available', and may never keep or set
-      // 'available' when human review thresholds are triggered.
-      return prev in ['available', 'pending_review', 'archived'] &&
-             next in ['available', 'pending_review', 'archived'] &&
-             (prev != 'archived' || next == 'archived') &&
-             (prev != 'pending_review' || next in ['pending_review', 'archived']) &&
-             (next != 'available' || !requiresHumanReview(request.resource.data));
+      // Non-admin owners may never touch or set 'reserved'/'sold', may never keep or set
+      // 'available' on any update (preventing post-approval content/price tampering without
+      // re-entering moderation), and may never transition out of 'archived':
+      //   - available -> archived (status-only diff) OR pending_review (validation_humaine_requise == true)
+      //   - pending_review -> pending_review (validation_humaine_requise == true) OR archived
+      //   - archived -> archived
+      return (prev == 'available' &&
+              ((next == 'archived' &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])) ||
+               (next == 'pending_review' &&
+                request.resource.data.validation_humaine_requise == true))) ||
+             (prev == 'pending_review' &&
+              ((next == 'pending_review' &&
+                request.resource.data.validation_humaine_requise == true) ||
+               next == 'archived')) ||
+             (prev == 'archived' && next == 'archived');
     }
 
     function isValidB2BDossier(data) {
@@ -296,9 +345,20 @@ service cloud.firestore {
              isValidDateString(data.createdAt);
     }
 
+    function isValidCuratedShowcaseTarget(data) {
+      return (data.artworkId == 'oeu-101' && data.amountCad == 3450) ||
+             (data.artworkId == 'oeu-102' && data.amountCad == 2150) ||
+             (data.artworkId == 'oeu-103' && data.amountCad == 1850) ||
+             (data.artworkId == 'oeu-104' && data.amountCad == 2900) ||
+             (data.artworkId == 'oeu-105' && data.amountCad == 1480) ||
+             (data.artworkId == 'oeu-106' && data.amountCad == 4200);
+    }
+
     function isValidEscrowArtworkTarget(data) {
-      return !exists(/databases/$(database)/documents/artworks/$(data.artworkId)) ||
-             (get(/databases/$(database)/documents/artworks/$(data.artworkId)).data.status == 'available' &&
+      return (!exists(/databases/$(database)/documents/artworks/$(data.artworkId)) &&
+              isValidCuratedShowcaseTarget(data)) ||
+             (exists(/databases/$(database)/documents/artworks/$(data.artworkId)) &&
+              get(/databases/$(database)/documents/artworks/$(data.artworkId)).data.status == 'available' &&
               get(/databases/$(database)/documents/artworks/$(data.artworkId)).data.prix_cad == data.amountCad);
     }
 
@@ -306,39 +366,48 @@ service cloud.firestore {
     // Collection Rules
     // ===============================================================
 
-    // Public catalogue for validated ('available') artworks; owners can read/manage their own.
+    // Public catalogue for validated ('available') artworks; owners can read/manage their own;
+    // verified B2B admin can read and moderate the pending_review queue.
     match /artworks/{artworkId} {
       allow read: if resource.data.status == 'available' ||
-                     (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
+                     (isAuthenticated() && resource.data.ownerUid == request.auth.uid) ||
+                     isB2BAdmin();
 
       allow create: if isAuthenticated() &&
                        uidUnchanged('ownerUid') &&
                        isValidArtwork(request.resource.data) &&
                        isValidArtworkCreateStatus(request.resource.data);
 
-      allow update: if isOwner(resource.data.ownerUid) &&
+      allow update: if isAuthenticated() &&
                        uidNotModified('ownerUid') &&
                        areImmutableFieldsUnchanged(['ownerUid', 'createdAt']) &&
                        isValidArtwork(request.resource.data) &&
-                       isValidArtworkUpdateStatus();
+                       (
+                         (isB2BAdmin() && isValidAdminArtworkUpdateStatus()) ||
+                         (isOwner(resource.data.ownerUid) &&
+                          areImmutableFieldsUnchanged(['source_b2b']) &&
+                          isValidArtworkUpdateStatus())
+                       );
 
-      allow delete: if isOwner(resource.data.ownerUid);
+      allow delete: if (isOwner(resource.data.ownerUid) || isB2BAdmin()) &&
+                       resource.data.status in ['available', 'pending_review', 'archived'];
     }
 
-    // Private B2B estate/insurance dossiers, strictly scoped to ownerUid.
+    // Private B2B estate/insurance dossiers, strictly scoped to verified B2B admin and ownerUid.
     match /b2bDossiers/{dossierId} {
-      allow read: if isOwner(resource.data.ownerUid);
+      allow read: if isB2BAdmin() && isOwner(resource.data.ownerUid);
 
-      allow create: if isAuthenticated() &&
+      allow create: if isB2BAdmin() &&
                        uidUnchanged('ownerUid') &&
                        isValidB2BDossier(request.resource.data);
 
-      allow update: if isOwner(resource.data.ownerUid) &&
+      allow update: if isB2BAdmin() &&
+                       isOwner(resource.data.ownerUid) &&
                        uidNotModified('ownerUid') &&
                        areImmutableFieldsUnchanged(['ownerUid']) &&
                        isValidB2BDossier(request.resource.data);
 
-      allow delete: if isOwner(resource.data.ownerUid);
+      allow delete: if isB2BAdmin() && isOwner(resource.data.ownerUid);
     }
 
     // Private escrow orders containing buyer PII; strictly scoped to buyerUid and immutable from client.
