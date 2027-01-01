@@ -147,6 +147,8 @@ export default function B2BModule({
         indice_confiance: parsedConf,
         sellerEmail: deleteField(),
         sellerName: deleteField(),
+        sellerPhone: deleteField(),
+        sellerNotes: deleteField(),
       });
       setStatusMsg(
         isFr

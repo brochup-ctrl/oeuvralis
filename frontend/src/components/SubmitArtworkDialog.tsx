@@ -57,6 +57,15 @@ export default function SubmitArtworkDialog({
 
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [versoFile, setVersoFile] = useState<File | null>(null);
+  const [versoPreview, setVersoPreview] = useState<string | null>(null);
+  const [signatureFile, setSignatureFile] = useState<File | null>(null);
+  const [signaturePreview, setSignaturePreview] = useState<string | null>(null);
+
+  const [sellerNameInput, setSellerNameInput] = useState("");
+  const [sellerEmailInput, setSellerEmailInput] = useState("");
+  const [sellerPhone, setSellerPhone] = useState("");
+  const [sellerNotes, setSellerNotes] = useState("");
 
   const [loading, setLoading] = useState(false);
   const [loadingStep, setLoadingStep] = useState("");
@@ -76,6 +85,9 @@ export default function SubmitArtworkDialog({
       setError("");
       setSuccessMsg("");
       setExternalAuthUrl(null);
+      const u = auth.currentUser;
+      if (u?.displayName && !sellerNameInput) setSellerNameInput(u.displayName);
+      if (u?.email && !sellerEmailInput) setSellerEmailInput(u.email);
       if (initialDraft) {
         setArtiste(initialDraft.artiste || "");
         setTitre(initialDraft.titre || "");
@@ -94,7 +106,7 @@ export default function SubmitArtworkDialog({
     } else if (dlg.open) {
       dlg.close();
     }
-  }, [open, initialDraft]);
+  }, [open, initialDraft]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const is3D = categorie === "sculpture" || categorie === "autre";
 
@@ -147,25 +159,35 @@ export default function SubmitArtworkDialog({
         currentUser = signInRes.user;
       }
 
-      // 1. Upload real artwork photo to Cloud Storage (EXIF/GPS stripped server-side)
-      let uploadedImageUrl: string | undefined;
-      if (photoFile) {
-        setLoadingStep(
-          isFr
-            ? "Nettoyage EXIF/GPS et envoi vers Cloud Storage…"
-            : "Stripping EXIF/GPS and uploading to Cloud Storage…"
-        );
+      const uploadSinglePhoto = async (file: File): Promise<string> => {
         const uploadForm = new FormData();
-        uploadForm.append("file", photoFile);
+        uploadForm.append("file", file);
         const uploadRes = await fetch("/api/upload-artwork-photo", {
           method: "POST",
           body: uploadForm,
         });
         const uploadData = await uploadRes.json().catch(() => ({}));
-        if (!uploadRes.ok || !uploadData.imageUrl) {
+        const url = uploadData.imageUrl || uploadData.image_url;
+        if (!uploadRes.ok || !url) {
           throw new Error(uploadData.detail || "Erreur lors du téléversement de la photo.");
         }
-        uploadedImageUrl = String(uploadData.imageUrl);
+        return String(url);
+      };
+
+      // 1. Upload real artwork photos to Cloud Storage (EXIF/GPS stripped server-side)
+      let uploadedImageUrl: string | undefined;
+      let uploadedVersoUrl: string | undefined;
+      let uploadedSignatureUrl: string | undefined;
+
+      if (photoFile || versoFile || signatureFile) {
+        setLoadingStep(
+          isFr
+            ? "Nettoyage EXIF/GPS et envoi des photos vers Cloud Storage…"
+            : "Stripping EXIF/GPS and uploading photos to Cloud Storage…"
+        );
+        if (photoFile) uploadedImageUrl = await uploadSinglePhoto(photoFile);
+        if (versoFile) uploadedVersoUrl = await uploadSinglePhoto(versoFile);
+        if (signatureFile) uploadedSignatureUrl = await uploadSinglePhoto(signatureFile);
       }
 
       setLoadingStep(isFr ? "Enregistrement et envoi de la demande pour validation…" : "Saving and notifying admin for review…");
@@ -212,16 +234,20 @@ export default function SubmitArtworkDialog({
         status: publishDirectly ? "available" : "pending_review",
         categorie,
         image_key: categorie === "sculpture" ? "boreal" : categorie === "autre" ? "vieuxport" : "charlevoix",
+        has_original_frame: frameOrBase === "included",
         source_b2b: false,
         createdAt: new Date().toISOString(),
       };
       if (!publishDirectly) {
+        // Use authenticated account email so Firestore email_verified ownership rule always succeeds
         payload.sellerEmail = (currentUser.email || "").slice(0, 160);
-        payload.sellerName = (currentUser.displayName || "Vendeur").slice(0, 120);
+        payload.sellerName = (sellerNameInput.trim() || currentUser.displayName || "Vendeur").slice(0, 120);
+        if (sellerPhone.trim()) payload.sellerPhone = sellerPhone.trim().slice(0, 40);
+        if (sellerNotes.trim()) payload.sellerNotes = sellerNotes.trim().slice(0, 500);
       }
-      if (uploadedImageUrl) {
-        payload.image_url = uploadedImageUrl;
-      }
+      if (uploadedImageUrl) payload.image_url = uploadedImageUrl;
+      if (uploadedVersoUrl) payload.verso_image_url = uploadedVersoUrl;
+      if (uploadedSignatureUrl) payload.signature_image_url = uploadedSignatureUrl;
 
       const docRef = await addDoc(collection(db, "artworks"), payload);
       const created: Artwork = {
@@ -230,7 +256,6 @@ export default function SubmitArtworkDialog({
       };
 
       if (!publishDirectly) {
-        // Trigger admin email notification to brochu.p@gmail.com
         await fetch("/api/notify-submission", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -244,9 +269,13 @@ export default function SubmitArtworkDialog({
             prixCad: created.prix_cad,
             regionQc: created.region_qc,
             provenance: created.provenance_fr,
-            sellerEmail: currentUser.email || "",
-            sellerName: currentUser.displayName || "",
+            sellerEmail: sellerEmailInput.trim() || currentUser.email || "",
+            sellerName: sellerNameInput.trim() || currentUser.displayName || "",
+            sellerPhone: sellerPhone.trim(),
+            sellerNotes: sellerNotes.trim(),
             imageUrl: uploadedImageUrl || "",
+            versoImageUrl: uploadedVersoUrl || "",
+            signatureImageUrl: uploadedSignatureUrl || "",
           }),
         }).catch(() => null);
       }
@@ -259,8 +288,8 @@ export default function SubmitArtworkDialog({
             ? `« ${created.titre} » est maintenant publiée en direct au catalogue public (les œuvres vitrines fictives sont automatiquement masquées).`
             : `"${created.titre}" is now live in the public catalogue (fictitious showcase works are automatically hidden).`
           : isFr
-            ? `Votre demande pour « ${created.titre} » a été transmise à l'administrateur Oeuvralis (en attente de validation). Vous recevrez les instructions par courriel (virement Interac et validation finale) avant la publication.`
-            : `Your submission for "${created.titre}" has been sent to the Oeuvralis administrator for review. Interac e-Transfer and final validation details will be emailed before listing.`
+            ? `Votre demande pour « ${created.titre} » a été transmise à l'administrateur Oeuvralis (en attente de validation). Nous vous contacterons par courriel ou téléphone pour confirmer l'authentification, les détails et les modalités avant la publication.`
+            : `Your submission for "${created.titre}" has been sent to the Oeuvralis administrator for review. We will contact you by email or phone to confirm authentication and details before listing.`
       );
 
       setArtiste("");
@@ -272,8 +301,14 @@ export default function SubmitArtworkDialog({
       setFrameComposition("");
       setPrixCad("");
       setProvenance("");
+      setSellerPhone("");
+      setSellerNotes("");
       setPhotoFile(null);
       setPhotoPreview(null);
+      setVersoFile(null);
+      setVersoPreview(null);
+      setSignatureFile(null);
+      setSignaturePreview(null);
     } catch (err) {
       try {
         handleFirestoreError(err, OperationType.CREATE, "artworks");
@@ -338,14 +373,122 @@ export default function SubmitArtworkDialog({
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
-            {/* Real Photo Upload -> Cloud Storage (EXIF/GPS stripped) */}
-            <div className="border border-[var(--border)] bg-[var(--surface-elevated)] p-4 space-y-2.5">
+            {/* Guide d'instructions pour bien soumettre son œuvre */}
+            <div className="border-l-2 border-[var(--accent)] bg-[var(--accent-soft)] p-4 text-xs space-y-2">
+              <p className="font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
+                {isFr
+                  ? "Guide — Comment bien préparer votre soumission pour l'évaluation"
+                  : "Guide — How to Prepare Your Artwork Submission for Appraisal"}
+              </p>
+              <ul className="list-disc pl-4 space-y-1 text-[var(--ink-secondary)] leading-relaxed">
+                <li>
+                  <strong>{isFr ? "Photos recommandées :" : "Recommended photos:"}</strong>{" "}
+                  {isFr
+                    ? "joignez une photo de face bien éclairée (en évitant les reflets dans la vitre si possible), un gros plan net sur la signature et une photo du verso (étiquette de galerie, cachet ou mention manuscrite)."
+                    : "attach a well-lit front photo (minimizing glass glare), a sharp close-up of the signature, and a photo of the back (gallery label, stamp, or inscription)."}
+                </li>
+                <li>
+                  <strong>{isFr ? "Dimensions en pouces :" : "Dimensions in inches:"}</strong>{" "}
+                  {isFr
+                    ? "précisez la taille de la toile/œuvre seule et, si elle est encadrée, la taille hors tout avec le cadre."
+                    : "specify the artwork size alone and, if framed, the overall framed dimensions."}
+                </li>
+                <li>
+                  <strong>{isFr ? "Échange & authentification :" : "Review & authentication:"}</strong>{" "}
+                  {isFr
+                    ? "laissez vos coordonnées complètes ci-dessous ; notre administrateur communiquera directement avec vous pour confirmer l'authentification, affiner la valeur et finaliser la mise en ligne."
+                    : "provide your full contact details below; our administrator will reach out directly to confirm authentication, finalize valuation, and approve listing."}
+                </li>
+              </ul>
+            </div>
+
+            {/* Coordonnées du demandeur / vendeur (confidentielles — Loi 25) */}
+            <div className="border border-[var(--border)] bg-[var(--surface-elevated)] p-4 space-y-3">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink)]">
+                {isFr
+                  ? "Vos coordonnées pour l'évaluation et l'authentification (confidentielles)"
+                  : "Your Contact Information for Appraisal & Authentication (Private)"}
+              </p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="space-y-1">
+                  <label htmlFor={`${uid}-sname`} className="block text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--ink-muted)]">
+                    {isFr ? "Votre nom complet *" : "Your Full Name *"}
+                  </label>
+                  <input
+                    id={`${uid}-sname`}
+                    type="text"
+                    required={!isAdminUser}
+                    maxLength={120}
+                    autoComplete="name"
+                    value={sellerNameInput}
+                    onChange={(e) => setSellerNameInput(e.target.value)}
+                    placeholder={isFr ? "Prénom Nom" : "Full Name"}
+                    className="min-h-[40px] w-full border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 text-sm text-[var(--ink)]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor={`${uid}-semail`} className="block text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--ink-muted)]">
+                    {isFr ? "Courriel de contact *" : "Contact Email *"}
+                  </label>
+                  <input
+                    id={`${uid}-semail`}
+                    type="email"
+                    required={!isAdminUser}
+                    maxLength={160}
+                    autoComplete="email"
+                    value={sellerEmailInput}
+                    onChange={(e) => setSellerEmailInput(e.target.value)}
+                    placeholder="nom@exemple.ca"
+                    className="min-h-[40px] w-full border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 text-sm text-[var(--ink)]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor={`${uid}-sphone`} className="block text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--ink-muted)]">
+                    {isFr ? "Téléphone *" : "Phone Number *"}
+                  </label>
+                  <input
+                    id={`${uid}-sphone`}
+                    type="tel"
+                    required={!isAdminUser}
+                    maxLength={40}
+                    autoComplete="tel"
+                    value={sellerPhone}
+                    onChange={(e) => setSellerPhone(e.target.value)}
+                    placeholder="514-555-0199"
+                    className="min-h-[40px] w-full border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 text-sm text-[var(--ink)]"
+                  />
+                </div>
+              </div>
+              <div className="space-y-1">
+                <label htmlFor={`${uid}-snotes`} className="block text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--ink-muted)]">
+                  {isFr
+                    ? "Notes / disponibilités pour échanger (facture, histoire de l'œuvre, meilleur moment pour vous joindre)"
+                    : "Notes / availability to discuss (invoice, history, best time to reach you)"}
+                </label>
+                <input
+                  id={`${uid}-snotes`}
+                  type="text"
+                  maxLength={500}
+                  value={sellerNotes}
+                  onChange={(e) => setSellerNotes(e.target.value)}
+                  placeholder={
+                    isFr
+                      ? "Ex. Disponible en soirée par téléphone, possède l'étiquette originale au dos…"
+                      : "E.g. Available evenings by phone, original gallery label on back…"
+                  }
+                  className="min-h-[40px] w-full border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 text-sm text-[var(--ink)]"
+                />
+              </div>
+            </div>
+
+            {/* Real Multi-Photo Upload -> Cloud Storage (EXIF/GPS stripped) */}
+            <div className="border border-[var(--border)] bg-[var(--surface-elevated)] p-4 space-y-3">
               <label
                 htmlFor={`${uid}-photo`}
                 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink)]"
               >
                 <ImagePlus className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-                {isFr ? "Photo principale de l'œuvre (Cloud Storage)" : "Primary Artwork Photo (Cloud Storage)"}
+                {isFr ? "1. Photo principale de l'œuvre — Recto (Cloud Storage)" : "1. Primary Artwork Photo — Front (Cloud Storage)"}
               </label>
               <input
                 id={`${uid}-photo`}
@@ -369,6 +512,47 @@ export default function SubmitArtworkDialog({
                   </p>
                 </div>
               )}
+
+              <div className="grid grid-cols-1 gap-3 border-t border-[var(--border)] pt-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label htmlFor={`${uid}-sig-photo`} className="block text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--ink-muted)]">
+                    {isFr ? "2. Gros plan signature / détail (recommandé)" : "2. Signature / Detail Close-up (recommended)"}
+                  </label>
+                  <input
+                    id={`${uid}-sig-photo`}
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] || null;
+                      setSignatureFile(f);
+                      setSignaturePreview(f ? URL.createObjectURL(f) : null);
+                    }}
+                    className="w-full text-xs text-[var(--ink-muted)] file:mr-2 file:border-0 file:bg-[var(--surface-subtle)] file:px-2.5 file:py-1 file:text-[11px] file:font-semibold file:text-[var(--ink)]"
+                  />
+                  {signaturePreview && (
+                    <img src={signaturePreview} alt="Signature" className="h-14 w-14 border border-[var(--border)] object-cover" />
+                  )}
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor={`${uid}-verso-photo`} className="block text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--ink-muted)]">
+                    {isFr ? "3. Photo du verso / étiquette / certificat (recommandé)" : "3. Back / Gallery Label / Certificate (recommended)"}
+                  </label>
+                  <input
+                    id={`${uid}-verso-photo`}
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] || null;
+                      setVersoFile(f);
+                      setVersoPreview(f ? URL.createObjectURL(f) : null);
+                    }}
+                    className="w-full text-xs text-[var(--ink-muted)] file:mr-2 file:border-0 file:bg-[var(--surface-subtle)] file:px-2.5 file:py-1 file:text-[11px] file:font-semibold file:text-[var(--ink)]"
+                  />
+                  {versoPreview && (
+                    <img src={versoPreview} alt="Verso" className="h-14 w-14 border border-[var(--border)] object-cover" />
+                  )}
+                </div>
+              </div>
             </div>
 
             <div className="space-y-1.5">

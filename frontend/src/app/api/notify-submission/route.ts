@@ -24,17 +24,25 @@ export async function POST(req: NextRequest) {
       provenance,
       sellerEmail,
       sellerName,
+      sellerPhone,
+      sellerNotes,
       imageUrl,
+      versoImageUrl,
+      signatureImageUrl,
     } = body;
 
     const subject = `[Oeuvralis] Nouvelle œuvre à valider : ${artiste || "Artiste"} — ${titre || "Sans titre"} (${prixCad || 0} $ CA)`;
     const fullImageUrl = imageUrl ? `${PORTAL_BASE_URL}${imageUrl}` : "Aucune photo téléversée";
+    const fullVersoUrl = versoImageUrl ? `${PORTAL_BASE_URL}${versoImageUrl}` : "";
+    const fullSigUrl = signatureImageUrl ? `${PORTAL_BASE_URL}${signatureImageUrl}` : "";
 
     const text = [
       "Nouvelle soumission d'œuvre sur Oeuvralis (statut : pending_review — en attente de votre validation).",
       "",
       `ID Firestore : ${artworkId || "-"}`,
       `Vendeur : ${sellerName || "Non précisé"} (${sellerEmail || "Non précisé"})`,
+      `Téléphone vendeur : ${sellerPhone || "Non précisé"}`,
+      sellerNotes ? `Notes / disponibilités vendeur : ${sellerNotes}` : "",
       `Catégorie : ${categorie || "-"}`,
       `Artiste : ${artiste || "-"}`,
       `Titre : ${titre || "-"}`,
@@ -43,13 +51,17 @@ export async function POST(req: NextRequest) {
       `Prix demandé : ${prixCad || 0} $ CA`,
       `Région : ${regionQc || "-"}`,
       `Provenance : ${provenance || "-"}`,
-      `Photo (EXIF/GPS nettoyé) : ${fullImageUrl}`,
+      `Photo principale (recto) : ${fullImageUrl}`,
+      fullVersoUrl ? `Photo verso / étiquette : ${fullVersoUrl}` : "",
+      fullSigUrl ? `Photo gros plan signature : ${fullSigUrl}` : "",
       "",
       "Prochaines étapes :",
-      "1. Répondez à ce courriel pour envoyer les instructions de virement Interac et valider les informations manquantes.",
-      "2. Ouvrez votre Espace B2B & Validation pour approuver et publier l'œuvre au catalogue :",
+      "1. Répondez à ce courriel pour échanger avec le vendeur, confirmer l'authentification et envoyer les instructions de virement Interac.",
+      "2. Ouvrez votre onglet Admin pour optimiser les photos (Nano Banana 3), rechercher la cote et approuver la publication :",
       PORTAL_BASE_URL,
-    ].join("\n");
+    ]
+      .filter(Boolean)
+      .join("\n");
 
     const html = `
       <div style="font-family: Georgia, serif; color: #121316; max-width: 620px; margin: 0 auto; padding: 24px; border: 1px solid #e5e1d8; background: #faf8f4;">
@@ -60,6 +72,8 @@ export async function POST(req: NextRequest) {
         </p>
         <table style="width: 100%; border-collapse: collapse; font-family: sans-serif; font-size: 13px; margin: 16px 0;">
           <tr><td style="padding: 6px 0; color: #706d66;">Vendeur</td><td style="padding: 6px 0; font-weight: 600;">${esc(sellerName || "-")} (${esc(sellerEmail || "-")})</td></tr>
+          <tr><td style="padding: 6px 0; color: #706d66;">Téléphone</td><td style="padding: 6px 0; font-weight: 600;">${esc(sellerPhone || "Non précisé")}</td></tr>
+          ${sellerNotes ? `<tr><td style="padding: 6px 0; color: #706d66;">Notes vendeur</td><td style="padding: 6px 0;">${esc(sellerNotes)}</td></tr>` : ""}
           <tr><td style="padding: 6px 0; color: #706d66;">Artiste</td><td style="padding: 6px 0; font-weight: 600;">${esc(artiste || "-")}</td></tr>
           <tr><td style="padding: 6px 0; color: #706d66;">Titre</td><td style="padding: 6px 0;">${esc(titre || "-")}</td></tr>
           <tr><td style="padding: 6px 0; color: #706d66;">Catégorie / Médium</td><td style="padding: 6px 0;">${esc(categorie || "-")} — ${esc(medium || "-")}</td></tr>
@@ -69,7 +83,7 @@ export async function POST(req: NextRequest) {
         </table>
         <p style="margin-top: 20px;">
           <a href="${PORTAL_BASE_URL}" style="display: inline-block; background: #121316; color: #ffffff; padding: 12px 20px; text-decoration: none; font-family: sans-serif; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase;">
-            Ouvrir la file de validation Oeuvralis
+            Ouvrir le Studio Admin Oeuvralis
           </a>
         </p>
       </div>

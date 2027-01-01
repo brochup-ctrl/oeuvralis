@@ -87,10 +87,11 @@ async function uploadImageToGcs(dataUrlOrUrl: string, filename: string): Promise
   form.append("file", file);
   const res = await fetch("/api/upload-artwork-photo", { method: "POST", body: form });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data.image_url) {
+  const url = data.imageUrl || data.image_url;
+  if (!res.ok || !url) {
     throw new Error(data.detail || "Échec du téléversement Cloud Storage.");
   }
-  return String(data.image_url);
+  return String(url);
 }
 
 export default function AdminModule({ lang, user }: AdminModuleProps) {
@@ -695,6 +696,8 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
         fields.validation_humaine_requise = false;
         fields.sellerEmail = deleteField();
         fields.sellerName = deleteField();
+        fields.sellerPhone = deleteField();
+        fields.sellerNotes = deleteField();
       }
       await updateDoc(doc(db, "artworks", selectedArtwork.id), fields);
 
@@ -871,22 +874,65 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
                 </p>
               </div>
 
-              {selectedArtwork?.sellerEmail && (
+              {(selectedArtwork?.sellerEmail || selectedArtwork?.sellerPhone || selectedArtwork?.sellerNotes) && (
                 <div className="space-y-1.5 border border-[var(--border)] bg-[var(--surface-subtle)] p-3 text-xs">
                   <p className="text-[var(--ink-secondary)]">
                     Vendeur : <strong>{selectedArtwork.sellerName || "Non précisé"}</strong>
                   </p>
-                  <a
-                    href={`mailto:${selectedArtwork.sellerEmail}?subject=${encodeURIComponent(
-                      `Oeuvralis — Validation & virement Interac pour « ${selectedArtwork.titre} »`
-                    )}&body=${encodeURIComponent(
-                      `Bonjour ${selectedArtwork.sellerName || ""},\n\nMerci pour votre soumission sur Oeuvralis (${selectedArtwork.titre} — ${selectedArtwork.artiste}).\n\nAvant publication, veuillez effectuer le virement Interac des frais de validation à brochu.p@gmail.com et confirmer toute information complémentaire.\n\nCordialement,\nOeuvralis`
-                    )}`}
-                    className="inline-flex items-center gap-1.5 font-semibold text-[var(--accent)] hover:underline"
-                  >
-                    <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-                    Demande Interac ({selectedArtwork.sellerEmail})
-                  </a>
+                  {selectedArtwork.sellerPhone && (
+                    <p className="text-[var(--ink-secondary)]">
+                      Tél. :{" "}
+                      <a href={`tel:${selectedArtwork.sellerPhone}`} className="font-semibold text-[var(--ink)] hover:underline">
+                        {selectedArtwork.sellerPhone}
+                      </a>
+                    </p>
+                  )}
+                  {selectedArtwork.sellerNotes && (
+                    <p className="italic text-[var(--ink-muted)]">« {selectedArtwork.sellerNotes} »</p>
+                  )}
+                  {selectedArtwork.sellerEmail && (
+                    <a
+                      href={`mailto:${selectedArtwork.sellerEmail}?subject=${encodeURIComponent(
+                        `Oeuvralis — Validation & virement Interac pour « ${selectedArtwork.titre} »`
+                      )}&body=${encodeURIComponent(
+                        `Bonjour ${selectedArtwork.sellerName || ""},\n\nMerci pour votre soumission sur Oeuvralis (${selectedArtwork.titre} — ${selectedArtwork.artiste}).\n\nAvant publication, veuillez effectuer le virement Interac des frais de validation à brochu.p@gmail.com et confirmer toute information complémentaire.\n\nCordialement,\nOeuvralis`
+                      )}`}
+                      className="inline-flex items-center gap-1.5 font-semibold text-[var(--accent)] hover:underline"
+                    >
+                      <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                      Demande Interac ({selectedArtwork.sellerEmail})
+                    </a>
+                  )}
+                  {(selectedArtwork.signature_image_url || selectedArtwork.verso_image_url) && (
+                    <div className="flex flex-wrap gap-2 border-t border-[var(--border)] pt-2">
+                      {selectedArtwork.signature_image_url && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLocalUploadFile(null);
+                            setSourcePreviewUrl(selectedArtwork.signature_image_url || null);
+                            setResultDataUrl(null);
+                          }}
+                          className="border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-1 text-[10px] font-semibold text-[var(--ink)] hover:border-[var(--accent)]"
+                        >
+                          Ouvrir photo Signature
+                        </button>
+                      )}
+                      {selectedArtwork.verso_image_url && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLocalUploadFile(null);
+                            setSourcePreviewUrl(selectedArtwork.verso_image_url || null);
+                            setResultDataUrl(null);
+                          }}
+                          className="border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-1 text-[10px] font-semibold text-[var(--ink)] hover:border-[var(--accent)]"
+                        >
+                          Ouvrir photo Verso
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 

@@ -31,6 +31,8 @@ rules_version = '2';
 //   - ownerUid: string (required, immutable, 1..128 chars) - Creator UID
 //   - sellerEmail: string (optional, empty or valid email 3..160 chars; non-admin must have email_verified == true and match auth token email if non-empty; must be absent or empty when status in ['available', 'sold'] to prevent PII exposure) - Submitter email for admin review
 //   - sellerName: string (optional, 0..120 chars; must be absent or empty when status in ['available', 'sold'] to prevent PII exposure) - Submitter display name
+//   - sellerPhone: string (optional, 0..40 chars; must be absent or empty when status in ['available', 'sold'] to prevent PII exposure) - Submitter phone number for admin review
+//   - sellerNotes: string (optional, 0..500 chars; must be absent or empty when status in ['available', 'sold'] to prevent PII exposure) - Submitter private notes for admin review
 //   - titre: string (required, 1..160 chars) - Artwork title
 //   - artiste: string (required, 1..120 chars) - Artist name
 //   - artist_status: string (optional, 0..80 chars) - Artist life/career status (e.g. "Vivant(e)", "Décédé(e) (1925–2016)")
@@ -51,6 +53,8 @@ rules_version = '2';
 //   - image_key: string (optional, 1..64 chars) - Curated image asset key
 //   - image_url: string (optional, <= 160 chars, pattern '^/api/media/artworks/[a-f0-9]{32}[.]jpg$') - Uploaded artwork photo path
 //   - framed_image_url: string (optional, <= 160 chars, pattern '^/api/media/artworks/[a-f0-9]{32}[.]jpg$') - Cleaned photo of the artwork with its original frame
+//   - verso_image_url: string (optional, <= 160 chars, pattern '^/api/media/artworks/[a-f0-9]{32}[.]jpg$') - Photo of the verso (back) of the artwork
+//   - signature_image_url: string (optional, <= 160 chars, pattern '^/api/media/artworks/[a-f0-9]{32}[.]jpg$') - Close-up photo of the artist signature
 //   - has_original_frame: bool (optional) - Indicates whether the artwork is sold with its original frame included
 //   - source_b2b: bool (optional, true restricted to isB2BAdmin(), immutable for non-admin owners) - Originated from B2B inventory
 //   - createdAt: string (required, immutable, ISO 8601, <= 64 chars)
@@ -166,6 +170,8 @@ service cloud.firestore {
                'ownerUid',
                'sellerEmail',
                'sellerName',
+               'sellerPhone',
+               'sellerNotes',
                'titre',
                'artiste',
                'artist_status',
@@ -186,6 +192,8 @@ service cloud.firestore {
                'image_key',
                'image_url',
                'framed_image_url',
+               'verso_image_url',
+               'signature_image_url',
                'has_original_frame',
                'source_b2b',
                'createdAt'
@@ -213,9 +221,13 @@ service cloud.firestore {
                    'email' in request.auth.token &&
                    data.sellerEmail == request.auth.token.email)))))) &&
              isValidOptionalString(data, 'sellerName', 0, 120) &&
+             isValidOptionalString(data, 'sellerPhone', 0, 40) &&
+             isValidOptionalString(data, 'sellerNotes', 0, 500) &&
              (!(data.status in ['available', 'sold']) ||
               ((!('sellerEmail' in data) || data.sellerEmail == '') &&
-               (!('sellerName' in data) || data.sellerName == ''))) &&
+               (!('sellerName' in data) || data.sellerName == '') &&
+               (!('sellerPhone' in data) || data.sellerPhone == '') &&
+               (!('sellerNotes' in data) || data.sellerNotes == ''))) &&
              validStringLength(data.titre, 1, 160) &&
              validStringLength(data.artiste, 1, 120) &&
              isValidOptionalString(data, 'artist_status', 0, 80) &&
@@ -257,6 +269,14 @@ service cloud.firestore {
               (data.framed_image_url is string &&
                data.framed_image_url.size() <= 160 &&
                data.framed_image_url.matches('^/api/media/artworks/[a-f0-9]{32}[.]jpg$'))) &&
+             (!('verso_image_url' in data) ||
+              (data.verso_image_url is string &&
+               data.verso_image_url.size() <= 160 &&
+               data.verso_image_url.matches('^/api/media/artworks/[a-f0-9]{32}[.]jpg$'))) &&
+             (!('signature_image_url' in data) ||
+              (data.signature_image_url is string &&
+               data.signature_image_url.size() <= 160 &&
+               data.signature_image_url.matches('^/api/media/artworks/[a-f0-9]{32}[.]jpg$'))) &&
              (!('has_original_frame' in data) ||
               data.has_original_frame is bool) &&
              (!('source_b2b' in data) ||

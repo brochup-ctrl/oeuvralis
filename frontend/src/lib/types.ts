@@ -20,6 +20,8 @@ export interface Artwork {
   image_key: string;
   image_url?: string | null;
   framed_image_url?: string | null;
+  verso_image_url?: string | null;
+  signature_image_url?: string | null;
   has_original_frame?: boolean;
   artist_status?: string;
   artist_website?: string;
@@ -28,6 +30,8 @@ export interface Artwork {
   status?: string;
   sellerEmail?: string;
   sellerName?: string;
+  sellerPhone?: string;
+  sellerNotes?: string;
   createdAt?: string;
 }
 
