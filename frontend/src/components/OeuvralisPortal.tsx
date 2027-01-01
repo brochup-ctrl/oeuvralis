@@ -42,6 +42,7 @@ import {
 import WallSimulator from "./WallSimulator";
 import ArtworkAnalyzer from "./ArtworkAnalyzer";
 import B2BModule from "./B2BModule";
+import AdminModule from "./AdminModule";
 import EscrowDialog from "./EscrowDialog";
 import SubmitArtworkDialog from "./SubmitArtworkDialog";
 
@@ -161,6 +162,7 @@ export default function OeuvralisPortal() {
   const [artworks, setArtworks] = useState<Artwork[]>(CURATED_ARTWORKS);
   const [selectedArtwork, setSelectedArtwork] = useState<Artwork>(CURATED_ARTWORKS[0]);
   const [quickViewArtwork, setQuickViewArtwork] = useState<Artwork | null>(null);
+  const [viewingFramed, setViewingFramed] = useState<boolean>(false);
   const [escrowArtwork, setEscrowArtwork] = useState<Artwork | null>(null);
   const [submitOpen, setSubmitOpen] = useState<boolean>(false);
   const [saleDraft, setSaleDraft] = useState<ArtworkSaleDraft | null>(null);
@@ -288,6 +290,15 @@ export default function OeuvralisPortal() {
           <Lock className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
         ),
     },
+    ...(user?.email?.toLowerCase() === "brochu.p@gmail.com"
+      ? [
+          {
+            id: "admin" as PortalTab,
+            label: lang === "fr" ? "Admin" : "Admin",
+            icon: <Lock className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />,
+          },
+        ]
+      : []),
   ];
 
   const spotlight = artworks[0] || CURATED_ARTWORKS[0];
@@ -649,6 +660,22 @@ export default function OeuvralisPortal() {
                           <p className="text-[11px] text-[var(--ink-muted)]">
                             {art.dimensions_cm} · {art.region_qc}
                           </p>
+                          {(art.has_original_frame || art.framed_image_url) ? (
+                            <p className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
+                              <Frame className="h-3 w-3" aria-hidden="true" />
+                              {lang === "fr"
+                                ? art.framed_image_url
+                                  ? "Avec cadre d'origine · Photo encadrée disponible"
+                                  : "Vendue avec cadre d'origine"
+                                : art.framed_image_url
+                                  ? "Original frame included · Framed view available"
+                                  : "Sold with original frame"}
+                            </p>
+                          ) : art.has_original_frame === false ? (
+                            <p className="text-[10px] uppercase tracking-[0.12em] text-[var(--ink-muted)]">
+                              {lang === "fr" ? "Œuvre vendue sans cadre" : "Sold unframed"}
+                            </p>
+                          ) : null}
                         </div>
 
                         {/* Hairline AI Confidence & Price */}
@@ -730,6 +757,10 @@ export default function OeuvralisPortal() {
             onMarkPublished={handleMarkB2BPublished}
           />
         )}
+
+        {activeTab === "admin" && (
+          <AdminModule lang={lang} user={user} />
+        )}
       </main>
 
       {/* Editorial Footer */}
@@ -757,17 +788,50 @@ export default function OeuvralisPortal() {
       <dialog
         ref={quickViewDialogRef}
         aria-labelledby={`${uid}-qv-title`}
-        onClose={() => setQuickViewArtwork(null)}
+        onClose={() => {
+          setQuickViewArtwork(null);
+          setViewingFramed(false);
+        }}
         style={{ maxWidth: "min(94vw, 900px)" }}
       >
         {quickViewArtwork && (
           <div className="grid grid-cols-1 md:grid-cols-[1.1fr_0.9fr]">
-            <div className="flex items-center justify-center bg-[var(--surface-subtle)] p-6 sm:p-8">
+            <div className="flex flex-col items-center justify-center gap-4 bg-[var(--surface-subtle)] p-6 sm:p-8">
               <img
-                src={getArtworkImageSrc(quickViewArtwork)}
+                src={
+                  viewingFramed && quickViewArtwork.framed_image_url
+                    ? quickViewArtwork.framed_image_url
+                    : getArtworkImageSrc(quickViewArtwork)
+                }
                 alt={`${quickViewArtwork.titre} — ${quickViewArtwork.artiste}`}
-                className="max-h-[460px] w-full object-contain shadow-lg"
+                className="max-h-[440px] w-full object-contain shadow-lg"
               />
+              {quickViewArtwork.framed_image_url && (
+                <div className="inline-flex border border-[var(--border-strong)] bg-[var(--surface)] p-1 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setViewingFramed(false)}
+                    className={`px-3 py-1.5 font-semibold uppercase tracking-[0.1em] transition ${
+                      !viewingFramed
+                        ? "bg-[var(--ink)] text-[var(--bg)]"
+                        : "text-[var(--ink-secondary)] hover:text-[var(--ink)]"
+                    }`}
+                  >
+                    {lang === "fr" ? "Toile seule" : "Canvas Only"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewingFramed(true)}
+                    className={`px-3 py-1.5 font-semibold uppercase tracking-[0.1em] transition ${
+                      viewingFramed
+                        ? "bg-[var(--ink)] text-[var(--bg)]"
+                        : "text-[var(--ink-secondary)] hover:text-[var(--ink)]"
+                    }`}
+                  >
+                    {lang === "fr" ? "Avec cadre d'origine" : "Original Frame"}
+                  </button>
+                </div>
+              )}
             </div>
             <div className="flex flex-col justify-between p-6 sm:p-8 space-y-6">
               <div className="space-y-4">
@@ -805,6 +869,18 @@ export default function OeuvralisPortal() {
                   <div className="flex justify-between gap-4">
                     <dt className="text-[var(--ink-muted)]">{lang === "fr" ? "Dimensions" : "Dimensions"}</dt>
                     <dd className="text-right font-medium text-[var(--ink)]">{quickViewArtwork.dimensions_cm}</dd>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-[var(--ink-muted)]">{lang === "fr" ? "Encadrement" : "Framing"}</dt>
+                    <dd className="text-right font-semibold text-[var(--accent)]">
+                      {quickViewArtwork.has_original_frame || quickViewArtwork.framed_image_url
+                        ? lang === "fr"
+                          ? "Cadre d'origine inclus"
+                          : "Original frame included"
+                        : lang === "fr"
+                          ? "Vendue sans cadre"
+                          : "Sold unframed"}
+                    </dd>
                   </div>
                   <div className="flex justify-between gap-4">
                     <dt className="text-[var(--ink-muted)]">{lang === "fr" ? "Provenance" : "Provenance"}</dt>

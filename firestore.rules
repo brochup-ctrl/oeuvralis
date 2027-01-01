@@ -45,6 +45,8 @@ rules_version = '2';
 //   - categorie: string (optional, enum: 'paysage', 'abstrait', 'contemporain', 'sculpture', 'patrimoine', 'autre')
 //   - image_key: string (optional, 1..64 chars) - Curated image asset key
 //   - image_url: string (optional, <= 160 chars, pattern '^/api/media/artworks/[a-f0-9]{32}[.]jpg$') - Uploaded artwork photo path
+//   - framed_image_url: string (optional, <= 160 chars, pattern '^/api/media/artworks/[a-f0-9]{32}[.]jpg$') - Cleaned photo of the artwork with its original frame
+//   - has_original_frame: bool (optional) - Indicates whether the artwork is sold with its original frame included
 //   - source_b2b: bool (optional, true restricted to isB2BAdmin(), immutable for non-admin owners) - Originated from B2B inventory
 //   - createdAt: string (required, immutable, ISO 8601, <= 64 chars)
 //
@@ -175,6 +177,8 @@ service cloud.firestore {
                'categorie',
                'image_key',
                'image_url',
+               'framed_image_url',
+               'has_original_frame',
                'source_b2b',
                'createdAt'
              ]) &&
@@ -233,6 +237,12 @@ service cloud.firestore {
               (data.image_url is string &&
                data.image_url.size() <= 160 &&
                data.image_url.matches('^/api/media/artworks/[a-f0-9]{32}[.]jpg$'))) &&
+             (!('framed_image_url' in data) ||
+              (data.framed_image_url is string &&
+               data.framed_image_url.size() <= 160 &&
+               data.framed_image_url.matches('^/api/media/artworks/[a-f0-9]{32}[.]jpg$'))) &&
+             (!('has_original_frame' in data) ||
+              data.has_original_frame is bool) &&
              (!('source_b2b' in data) ||
               (data.source_b2b is bool && (!data.source_b2b || isB2BAdmin()))) &&
              isValidDateString(data.createdAt);

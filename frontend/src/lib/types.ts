@@ -1,6 +1,6 @@
 export type Lang = "fr" | "en";
 
-export type PortalTab = "catalogue" | "simulator" | "analyzer" | "b2b";
+export type PortalTab = "catalogue" | "simulator" | "analyzer" | "b2b" | "admin";
 
 export interface Artwork {
   id: string;
@@ -19,6 +19,8 @@ export interface Artwork {
   categorie: string;
   image_key: string;
   image_url?: string | null;
+  framed_image_url?: string | null;
+  has_original_frame?: boolean;
   source_b2b?: boolean;
   status?: string;
   sellerEmail?: string;

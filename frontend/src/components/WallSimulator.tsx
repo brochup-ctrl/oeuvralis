@@ -13,6 +13,7 @@ interface WallSimulatorProps {
 }
 
 const FRAME_KEYS = ["#26211d", "#111315", "#c9a86a", "#dfd8ca"] as const;
+type FrameChoice = (typeof FRAME_KEYS)[number] | "original";
 
 export default function WallSimulator({
   lang,
@@ -34,7 +35,9 @@ export default function WallSimulator({
   const [rotY, setRotY] = useState<number>(0);
   const [rotX, setRotX] = useState<number>(0);
   const [rotZ, setRotZ] = useState<number>(0);
-  const [frameColor, setFrameColor] = useState<(typeof FRAME_KEYS)[number]>("#26211d");
+  const [frameColor, setFrameColor] = useState<FrameChoice>(
+    selectedArtwork.framed_image_url ? "original" : "#26211d"
+  );
   const [wmOpacity, setWmOpacity] = useState<number>(20);
   const [embedMetadata, setEmbedMetadata] = useState<boolean>(true);
   const [purgeAfterRender, setPurgeAfterRender] = useState<boolean>(true);
@@ -48,12 +51,22 @@ export default function WallSimulator({
   const consentDialogRef = useRef<HTMLDialogElement | null>(null);
   const draggingRef = useRef<boolean>(false);
 
-  const activeArtSrc = customArtSrc || getArtworkImageSrc(selectedArtwork);
+  const usingOriginalFrame = Boolean(
+    !customArtSrc && frameColor === "original" && selectedArtwork.framed_image_url
+  );
+  const activeArtSrc =
+    customArtSrc ||
+    (usingOriginalFrame && selectedArtwork.framed_image_url
+      ? selectedArtwork.framed_image_url
+      : getArtworkImageSrc(selectedArtwork));
 
   useEffect(() => {
     setCustomArtSrc(null);
     setCustomArtFile(null);
-  }, [selectedArtwork.id]);
+    if (!selectedArtwork.framed_image_url) {
+      setFrameColor((prev) => (prev === "original" ? "#26211d" : prev));
+    }
+  }, [selectedArtwork.id, selectedArtwork.framed_image_url]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     draggingRef.current = true;
@@ -361,6 +374,30 @@ export default function WallSimulator({
             <fieldset>
               <legend className="mb-2 text-xs text-[var(--ink-secondary)]">{t.frame}</legend>
               <div className="grid grid-cols-2 gap-2">
+                {selectedArtwork.framed_image_url && (
+                  <label
+                    className={`col-span-2 flex cursor-pointer items-center gap-2 border px-2.5 py-2 text-xs transition ${
+                      frameColor === "original"
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)] font-semibold text-[var(--ink)]"
+                        : "border-[var(--border)] bg-transparent text-[var(--ink-secondary)] hover:border-[var(--border-strong)]"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name={`${uid}-frame`}
+                      value="original"
+                      checked={frameColor === "original"}
+                      onChange={() => setFrameColor("original")}
+                      className="sr-only"
+                    />
+                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                    <span>
+                      {lang === "fr"
+                        ? "Cadre d'origine (inclus avec l'œuvre)"
+                        : "Original Frame (included with artwork)"}
+                    </span>
+                  </label>
+                )}
                 {FRAME_KEYS.map((hex) => (
                   <label
                     key={hex}
@@ -501,9 +538,9 @@ export default function WallSimulator({
               }}
             >
               <div
-                className="p-2.5 transition-shadow"
+                className={usingOriginalFrame ? "p-0 transition-shadow" : "p-2.5 transition-shadow"}
                 style={{
-                  backgroundColor: frameColor,
+                  backgroundColor: usingOriginalFrame ? "transparent" : frameColor,
                   transform: `rotateY(${rotY}deg) rotateX(${rotX}deg) rotateZ(${rotZ}deg)`,
                   boxShadow: "14px 24px 38px rgba(0, 0, 0, 0.52)",
                 }}
