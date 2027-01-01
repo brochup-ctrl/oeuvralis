@@ -1,6 +1,5 @@
-import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { ESCROW_STAGES, getArtworksStore, getEscrowStore } from "@/lib/serverStore";
+import { getArtworksStore } from "@/lib/serverStore";
 
 export async function POST(req: NextRequest) {
   try {
@@ -13,44 +12,81 @@ export async function POST(req: NextRequest) {
     }
 
     const artwork = getArtworksStore().find((a) => a.id === body.artwork_id);
-    if (!artwork) {
-      return NextResponse.json({ detail: "Œuvre introuvable dans le catalogue." }, { status: 404 });
+    const amount = Number(body.amount_cad || artwork?.prix_cad || 0);
+    if (amount <= 0) {
+      return NextResponse.json({ detail: "Œuvre introuvable ou prix invalide." }, { status: 404 });
     }
-    if (artwork.status === "pending_review") {
+    if (artwork?.status === "pending_review") {
       return NextResponse.json(
-        { detail: "Cette œuvre est en attente de contre-expertise humaine (pending_review) et ne peut pas encore être acquise." },
+        {
+          detail:
+            "Cette œuvre est en attente de contre-expertise humaine (pending_review) et ne peut pas encore être acquise.",
+        },
         { status: 409 }
       );
     }
 
-    const amount = Number(artwork.prix_cad);
-    const feeRate = Number(process.env.ESCROW_FEE_RATE || 0.1);
-    const platformFee = Math.round(amount * feeRate * 100) / 100;
-    const sellerPayout = Math.round((amount - platformFee) * 100) / 100;
-    const intentId = `pi_test_oeu_${crypto.randomBytes(5).toString("hex")}`;
-    const nowIso = new Date().toISOString();
+    const stripeKey = (process.env.STRIPE_SECRET_KEY || "").trim();
+    if (!stripeKey || !stripeKey.startsWith("sk_")) {
+      return NextResponse.json(
+        {
+          detail:
+            "Le paiement Stripe Connect en production n'est pas encore activé sur cet environnement (STRIPE_SECRET_KEY manquant). Votre demande d'acquisition a toutefois été enregistrée dans votre espace sécurisé.",
+          code: "STRIPE_NOT_CONFIGURED",
+        },
+        { status: 503 }
+      );
+    }
 
-    const record = {
-      intent_id: intentId,
-      provider: "Stripe Connect (Mode Test — Entiercement Canada)",
-      artwork_id: artwork.id,
-      artwork_title: artwork.titre,
-      artist: artwork.artiste,
+    // Production Stripe Connect Separate Charges & Transfers PaymentIntent
+    const feeRate = Number(process.env.ESCROW_FEE_RATE || 0.1);
+    const amountCents = Math.round(amount * 100);
+    const params = new URLSearchParams({
+      amount: String(amountCents),
+      currency: "cad",
+      "automatic_payment_methods[enabled]": "true",
+      transfer_group: `oeuvralis_${body.artwork_id}_${Date.now()}`,
+      description: `Oeuvralis — ${body.artwork_title || artwork?.titre || body.artwork_id}`,
+      receipt_email: String(body.buyer_email || ""),
+      "metadata[artwork_id]": String(body.artwork_id),
+      "metadata[buyer_name]": String(body.buyer_name || ""),
+      "metadata[shipping_city]": String(body.shipping_city || "Montréal, QC"),
+      "metadata[platform_fee_rate]": String(feeRate),
+    });
+
+    const stripeRes = await fetch("https://api.stripe.com/v1/payment_intents", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${stripeKey}`,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: params.toString(),
+    });
+
+    const stripeData = await stripeRes.json();
+    if (!stripeRes.ok) {
+      return NextResponse.json(
+        { detail: stripeData?.error?.message || "Erreur Stripe Connect" },
+        { status: 502 }
+      );
+    }
+
+    return NextResponse.json({
+      intent_id: stripeData.id,
+      client_secret: stripeData.client_secret,
+      provider: "Stripe Connect Canada",
+      artwork_id: String(body.artwork_id),
+      artwork_title: String(body.artwork_title || artwork?.titre || ""),
+      artist: String(body.artist || artwork?.artiste || ""),
       buyer_name: String(body.buyer_name || ""),
       buyer_email: String(body.buyer_email || ""),
       shipping_city: String(body.shipping_city || "Montréal, QC"),
       amount_cad: amount,
-      platform_fee_cad: platformFee,
-      seller_payout_cad: sellerPayout,
-      status: ESCROW_STAGES[0],
-      stage_index: 0,
-      stages: [...ESCROW_STAGES],
-      created_at: nowIso,
-      updated_at: nowIso,
-    };
-
-    getEscrowStore().set(intentId, record);
-    return NextResponse.json(record);
+      platform_fee_cad: Math.round(amount * feeRate * 100) / 100,
+      seller_payout_cad: Math.round(amount * (1 - feeRate) * 100) / 100,
+      status: stripeData.status,
+      created_at: new Date().toISOString(),
+    });
   } catch (err) {
     return NextResponse.json(
       { detail: err instanceof Error ? err.message : "Erreur entiercement" },

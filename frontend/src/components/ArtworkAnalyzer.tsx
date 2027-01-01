@@ -1,7 +1,15 @@
 "use client";
 
-import React, { useId, useState } from "react";
-import { AlertTriangle, CheckCircle2, FilePlus2, ScanSearch, ShieldAlert, Sparkles } from "lucide-react";
+import React, { useId, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  FilePlus2,
+  Frame,
+  ScanSearch,
+  ShieldAlert,
+  Sparkles,
+} from "lucide-react";
 import { dictionary, formatCAD } from "@/lib/i18n";
 import { AnalysisResult, B2BInventoryItem, Lang } from "@/lib/types";
 
@@ -9,6 +17,25 @@ interface ArtworkAnalyzerProps {
   lang: Lang;
   onAddToB2B: (item: B2BInventoryItem) => void;
 }
+
+interface FramePreset {
+  id: string;
+  labelFr: string;
+  labelEn: string;
+  minCad: number;
+  maxCad: number;
+}
+
+const FRAME_COMPOSITIONS: FramePreset[] = [
+  { id: "auto", labelFr: "Laisser l'IA identifier la composition", labelEn: "Let AI identify composition", minCad: 0, maxCad: 0 },
+  { id: "gold_leaf_wood", labelFr: "Bois massif sculpté & dorure à la feuille d'or", labelEn: "Carved solid wood & gold leaf gilding", minCad: 450, maxCad: 1200 },
+  { id: "walnut_hardwood", labelFr: "Bois franc massif (noyer, acajou, cerisier)", labelEn: "Solid hardwood (walnut, mahogany, cherry)", minCad: 220, maxCad: 550 },
+  { id: "oak_gallery", labelFr: "Caisse américaine / chêne ou érable galerie", labelEn: "Gallery floater / oak or maple wood", minCad: 140, maxCad: 360 },
+  { id: "antique_plaster", labelFr: "Cadre d'époque bois & stuc / plâtre moulé", labelEn: "Period wood & molded plaster/gesso frame", minCad: 300, maxCad: 850 },
+  { id: "metal_aluminum", labelFr: "Métal brossé / aluminium d'encadrement", labelEn: "Brushed metal / gallery aluminum", minCad: 90, maxCad: 220 },
+  { id: "resin_composite", labelFr: "Résine / MDF / moulure composite standard", labelEn: "Resin / MDF / standard composite molding", minCad: 40, maxCad: 120 },
+  { id: "custom", labelFr: "Autre composition (préciser manuellement)", labelEn: "Other composition (specify manually)", minCad: 80, maxCad: 250 },
+];
 
 export default function ArtworkAnalyzer({ lang, onAddToB2B }: ArtworkAnalyzerProps) {
   const t = dictionary[lang].analyzer;
@@ -19,10 +46,44 @@ export default function ArtworkAnalyzer({ lang, onAddToB2B }: ArtworkAnalyzerPro
   const [backFile, setBackFile] = useState<File | null>(null);
   const [artistHint, setArtistHint] = useState<string>("");
 
+  // Frame evaluation controls (AI or Manual)
+  const [isFramed, setIsFramed] = useState<"auto" | "yes" | "no">("auto");
+  const [frameCompId, setFrameCompId] = useState<string>("auto");
+  const [customCompText, setCustomCompText] = useState<string>("");
+  const [frameCondition, setFrameCondition] = useState<"excellent" | "good" | "worn">("good");
+  const [frameManualValue, setFrameManualValue] = useState<string>("");
+
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string>("");
   const [result, setResult] = useState<AnalysisResult | null>(null);
+  const [overrideFrameVal, setOverrideFrameVal] = useState<string>("");
   const [sentToB2B, setSentToB2B] = useState<boolean>(false);
+
+  const selectedPreset = useMemo(
+    () => FRAME_COMPOSITIONS.find((f) => f.id === frameCompId) || FRAME_COMPOSITIONS[0],
+    [frameCompId]
+  );
+
+  // Live indicative frame valuation when user picks a composition manually
+  const liveFrameEstimate = useMemo(() => {
+    if (isFramed === "no") return { min: 0, max: 0 };
+    const manualNum = Number(frameManualValue);
+    if (frameManualValue.trim() && !Number.isNaN(manualNum) && manualNum >= 0) {
+      return { min: manualNum, max: manualNum };
+    }
+    if (selectedPreset.id === "auto") return null;
+    const mult = frameCondition === "excellent" ? 1.15 : frameCondition === "worn" ? 0.7 : 1.0;
+    return {
+      min: Math.round(selectedPreset.minCad * mult),
+      max: Math.round(selectedPreset.maxCad * mult),
+    };
+  }, [isFramed, frameManualValue, selectedPreset, frameCondition]);
+
+  const resolvedCompositionLabel = useMemo(() => {
+    if (frameCompId === "auto") return "";
+    if (frameCompId === "custom") return customCompText.trim();
+    return lang === "fr" ? selectedPreset.labelFr : selectedPreset.labelEn;
+  }, [frameCompId, customCompText, selectedPreset, lang]);
 
   const handleFrontChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0] || null;
@@ -52,19 +113,24 @@ export default function ArtworkAnalyzer({ lang, onAddToB2B }: ArtworkAnalyzerPro
       if (backFile) form.append("back_image", backFile);
       form.append("artist_hint", artistHint);
       form.append("lang", lang);
+      form.append("is_framed", isFramed);
+      if (resolvedCompositionLabel) form.append("frame_composition", resolvedCompositionLabel);
+      if (frameManualValue.trim()) form.append("frame_manual_value_cad", frameManualValue.trim());
 
       const res = await fetch("/api/analyze-artwork", {
         method: "POST",
         body: form,
       });
 
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const msg = await res.text();
-        throw new Error(msg || "Analysis failed");
+        throw new Error(data.detail || "Analyse indisponible");
       }
 
-      const data: AnalysisResult = await res.json();
-      setResult(data);
+      setResult(data as AnalysisResult);
+      setOverrideFrameVal(
+        data.cadre?.valeur_estimee_cad?.max ? String(data.cadre.valeur_estimee_cad.max) : ""
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erreur inconnue");
     } finally {
@@ -72,19 +138,37 @@ export default function ArtworkAnalyzer({ lang, onAddToB2B }: ArtworkAnalyzerPro
     }
   };
 
+  const effectiveFrameMin = useMemo(() => {
+    if (overrideFrameVal.trim() && !Number.isNaN(Number(overrideFrameVal))) {
+      return Math.max(0, Number(overrideFrameVal));
+    }
+    return result?.cadre?.present ? result.cadre.valeur_estimee_cad.min : 0;
+  }, [overrideFrameVal, result]);
+
+  const effectiveFrameMax = useMemo(() => {
+    if (overrideFrameVal.trim() && !Number.isNaN(Number(overrideFrameVal))) {
+      return Math.max(0, Number(overrideFrameVal));
+    }
+    return result?.cadre?.present ? result.cadre.valeur_estimee_cad.max : 0;
+  }, [overrideFrameVal, result]);
+
   const handleSendToB2B = () => {
     if (!result) return;
+    const frameNote =
+      result.cadre?.present
+        ? ` | ${lang === "fr" ? "Cadre" : "Frame"}: ${result.cadre.composition} (+${formatCAD(effectiveFrameMax, lang)})`
+        : "";
     onAddToB2B({
       id: `lot-${Date.now()}`,
       reference: `LOT-${String(Math.floor(100 + Math.random() * 900))}`,
       artiste: result.artiste_detecte || "Artiste à confirmer",
       titre: result.titre || "Sans titre",
-      medium: result.medium || "Technique mixte",
+      medium: `${result.medium || "Technique mixte"}${frameNote}`,
       dimensions: result.dimensions_estimees || "À mesurer",
       etat_physique: result.etat_physique || "Bon état apparent",
       indice_confiance: result.indice_confiance || 0,
-      estimation_min_cad: result.fourchette_prix_cad?.min || 0,
-      estimation_max_cad: result.fourchette_prix_cad?.max || 0,
+      estimation_min_cad: (result.fourchette_prix_cad?.min || 0) + effectiveFrameMin,
+      estimation_max_cad: (result.fourchette_prix_cad?.max || 0) + effectiveFrameMax,
       validation_humaine_requise: result.validation_humaine_requise,
     });
     setSentToB2B(true);
@@ -114,8 +198,8 @@ export default function ArtworkAnalyzer({ lang, onAddToB2B }: ArtworkAnalyzerPro
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[400px_1fr]">
-        {/* Upload Form */}
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[420px_1fr]">
+        {/* Upload & Frame Evaluation Form */}
         <form
           onSubmit={handleSubmit}
           aria-labelledby={`${uid}-heading`}
@@ -174,6 +258,125 @@ export default function ArtworkAnalyzer({ lang, onAddToB2B }: ArtworkAnalyzerPro
             />
           </div>
 
+          {/* Frame Presence & Composition Valuation (AI or Manual) */}
+          <fieldset className="space-y-3 border-t border-[var(--border)] pt-4">
+            <legend className="gallery-eyebrow flex items-center gap-1.5">
+              <Frame className="h-3.5 w-3.5" aria-hidden="true" />
+              {lang === "fr" ? "Évaluation du cadre (IA ou manuel)" : "Frame Valuation (AI or Manual)"}
+            </legend>
+
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { v: "auto", fr: "Auto (IA)", en: "Auto (AI)" },
+                  { v: "yes", fr: "Encadrée", en: "Framed" },
+                  { v: "no", fr: "Sans cadre", en: "Unframed" },
+                ] as const
+              ).map((opt) => (
+                <label
+                  key={opt.v}
+                  className={`flex min-h-[38px] cursor-pointer items-center justify-center border px-2 text-xs font-medium transition ${
+                    isFramed === opt.v
+                      ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--bg)]"
+                      : "border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name={`${uid}-is-framed`}
+                    value={opt.v}
+                    checked={isFramed === opt.v}
+                    onChange={() => setIsFramed(opt.v)}
+                    className="sr-only"
+                  />
+                  <span>{lang === "fr" ? opt.fr : opt.en}</span>
+                </label>
+              ))}
+            </div>
+
+            {isFramed !== "no" && (
+              <div className="space-y-3 pt-1">
+                <div className="space-y-1">
+                  <label htmlFor={`${uid}-frame-comp`} className="block text-xs text-[var(--ink-secondary)]">
+                    {lang === "fr" ? "Composition du cadre" : "Frame composition"}
+                  </label>
+                  <select
+                    id={`${uid}-frame-comp`}
+                    value={frameCompId}
+                    onChange={(e) => setFrameCompId(e.target.value)}
+                    className="min-h-[42px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-xs text-[var(--ink)]"
+                  >
+                    {FRAME_COMPOSITIONS.map((preset) => (
+                      <option key={preset.id} value={preset.id}>
+                        {lang === "fr" ? preset.labelFr : preset.labelEn}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {frameCompId === "custom" && (
+                  <input
+                    type="text"
+                    value={customCompText}
+                    onChange={(e) => setCustomCompText(e.target.value)}
+                    placeholder={
+                      lang === "fr"
+                        ? "Ex. : Noyer sculpté main, verre musée anti-UV"
+                        : "E.g. Hand-carved walnut, UV museum glass"
+                    }
+                    className="min-h-[40px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-xs text-[var(--ink)]"
+                  />
+                )}
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label htmlFor={`${uid}-frame-cond`} className="block text-xs text-[var(--ink-secondary)]">
+                      {lang === "fr" ? "État du cadre" : "Frame condition"}
+                    </label>
+                    <select
+                      id={`${uid}-frame-cond`}
+                      value={frameCondition}
+                      onChange={(e) => setFrameCondition(e.target.value as "excellent" | "good" | "worn")}
+                      className="min-h-[40px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-xs text-[var(--ink)]"
+                    >
+                      <option value="excellent">{lang === "fr" ? "Excellent / neuf" : "Excellent / mint"}</option>
+                      <option value="good">{lang === "fr" ? "Bon état d'usage" : "Good condition"}</option>
+                      <option value="worn">{lang === "fr" ? "Usure / restaurer" : "Worn / needs repair"}</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label htmlFor={`${uid}-frame-val`} className="block text-xs text-[var(--ink-secondary)]">
+                      {lang === "fr" ? "Valeur manuelle ($ CA)" : "Manual value (CAD)"}
+                    </label>
+                    <input
+                      id={`${uid}-frame-val`}
+                      type="text"
+                      inputMode="numeric"
+                      value={frameManualValue}
+                      onChange={(e) => setFrameManualValue(e.target.value)}
+                      placeholder={lang === "fr" ? "Auto / IA" : "Auto / AI"}
+                      className="tabular-nums min-h-[40px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-xs text-[var(--ink)]"
+                    />
+                  </div>
+                </div>
+
+                {liveFrameEstimate && (
+                  <div className="flex items-center justify-between border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-xs">
+                    <span className="text-[var(--ink-secondary)]">
+                      {lang === "fr" ? "Estimation indicative du cadre :" : "Indicative frame estimate:"}
+                    </span>
+                    <span className="tabular-nums font-semibold text-[var(--accent)]">
+                      {liveFrameEstimate.min === liveFrameEstimate.max
+                        ? formatCAD(liveFrameEstimate.max, lang)
+                        : `${formatCAD(liveFrameEstimate.min, lang)} – ${formatCAD(liveFrameEstimate.max, lang)}`}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+          </fieldset>
+
           {error && (
             <p role="alert" className="border border-red-500/50 bg-red-500/10 p-3 text-xs text-red-600">
               {error}
@@ -193,12 +396,12 @@ export default function ArtworkAnalyzer({ lang, onAddToB2B }: ArtworkAnalyzerPro
         {/* Structured Result Panel */}
         <div className="border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8">
           {!result ? (
-            <div className="flex h-full min-h-[340px] flex-col items-center justify-center text-center text-[var(--ink-muted)]">
-              <Sparkles className="mb-3 h-9 w-9 text-[var(--accent)]/60" aria-hidden="true" />
+            <div className="flex h-full min-h-[340px] flex-col items-center justify-center text-center text-[var(--ink-muted)] space-y-3">
+              <Sparkles className="h-9 w-9 text-[var(--accent)]/60" aria-hidden="true" />
               <p className="max-w-md text-sm leading-relaxed">
                 {lang === "fr"
-                  ? "Importez une photo de tableau (recto/verso) pour générer un rapport d'analyse préliminaire structuré — les métadonnées EXIF/GPS sont supprimées automatiquement."
-                  : "Upload an artwork photo (front/verso) to generate a structured preliminary appraisal report — EXIF/GPS metadata is stripped automatically."}
+                  ? "Importez le recto (et le verso si disponible) pour lancer l'analyse Gemini Vision : œuvre, signatures OCR, état physique et valeur distincte du cadre selon sa composition."
+                  : "Upload the front (and optional verso) to run Gemini Vision analysis: artwork, signature OCR, physical condition, and separate frame valuation by composition."}
               </p>
             </div>
           ) : (
@@ -206,9 +409,7 @@ export default function ArtworkAnalyzer({ lang, onAddToB2B }: ArtworkAnalyzerPro
               <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-[var(--border)] pb-5">
                 <div>
                   <span className="gallery-eyebrow">
-                    {result.mode === "live"
-                      ? `Gemini Vision (${result.model || "gemini-helium"})`
-                      : "Mode Démo"}
+                    Gemini Vision ({result.model || "gemini-helium"})
                   </span>
                   <h3 className="mt-1 font-serif-display text-3xl text-[var(--ink)]">
                     {result.artiste_detecte} — <span className="italic">{result.titre}</span>
@@ -250,7 +451,9 @@ export default function ArtworkAnalyzer({ lang, onAddToB2B }: ArtworkAnalyzerPro
                   <dd className="mt-1 text-sm font-medium text-[var(--ink)]">{result.dimensions_estimees}</dd>
                 </div>
                 <div className="border border-[var(--border)] bg-[var(--surface-elevated)] p-4">
-                  <dt className="text-[11px] uppercase tracking-[0.12em] text-[var(--ink-muted)]">{t.fields.priceRange}</dt>
+                  <dt className="text-[11px] uppercase tracking-[0.12em] text-[var(--ink-muted)]">
+                    {lang === "fr" ? "Œuvre seule ($ CA)" : "Artwork only (CAD)"}
+                  </dt>
                   <dd className="tabular-nums mt-1 text-lg font-semibold text-[var(--accent)]">
                     {formatCAD(result.fourchette_prix_cad.min, lang)} –{" "}
                     {formatCAD(result.fourchette_prix_cad.max, lang)}
@@ -261,6 +464,53 @@ export default function ArtworkAnalyzer({ lang, onAddToB2B }: ArtworkAnalyzerPro
                   <dd className="mt-1 text-sm text-[var(--ink)]">{result.etat_physique}</dd>
                 </div>
               </dl>
+
+              {/* Dedicated Frame Evaluation Breakdown */}
+              {result.cadre && (
+                <div className="border border-[var(--border-strong)] bg-[var(--surface-subtle)] p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="gallery-eyebrow flex items-center gap-1.5">
+                      <Frame className="h-3.5 w-3.5" aria-hidden="true" />
+                      {lang === "fr" ? "Encadrement & valeur du cadre" : "Frame & Valuation"}
+                    </h4>
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--ink)]">
+                      {result.cadre.present
+                        ? lang === "fr" ? "Encadrée" : "Framed"
+                        : lang === "fr" ? "Non encadrée" : "Unframed"}
+                    </span>
+                  </div>
+
+                  {result.cadre.present && (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
+                      <div>
+                        <span className="block text-[var(--ink-muted)]">
+                          {lang === "fr" ? "Composition" : "Composition"}
+                        </span>
+                        <span className="font-medium text-[var(--ink)]">{result.cadre.composition}</span>
+                      </div>
+                      <div>
+                        <span className="block text-[var(--ink-muted)]">
+                          {lang === "fr" ? "État du cadre" : "Condition"}
+                        </span>
+                        <span className="font-medium text-[var(--ink)]">{result.cadre.etat_cadre}</span>
+                      </div>
+                      <div>
+                        <label htmlFor={`${uid}-override-frame`} className="block text-[var(--ink-muted)]">
+                          {lang === "fr" ? "Valeur cadre ($ CA, modifiable)" : "Frame value (CAD, editable)"}
+                        </label>
+                        <input
+                          id={`${uid}-override-frame`}
+                          type="text"
+                          inputMode="numeric"
+                          value={overrideFrameVal}
+                          onChange={(e) => setOverrideFrameVal(e.target.value)}
+                          className="tabular-nums mt-1 min-h-[34px] w-full border border-[var(--border-strong)] bg-[var(--surface)] px-2 text-xs font-semibold text-[var(--accent)]"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="border border-[var(--border)] bg-[var(--surface-elevated)] p-4">

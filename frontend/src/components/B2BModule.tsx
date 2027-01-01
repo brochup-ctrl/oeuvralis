@@ -1,8 +1,16 @@
 "use client";
 
 import React, { useId, useState } from "react";
-import { Building2, CheckCircle2, FileDown, Plus, Store } from "lucide-react";
+import { addDoc, collection } from "firebase/firestore";
+import { Building2, CheckCircle2, FileDown, Plus, Save, Store } from "lucide-react";
 import { dictionary, formatCAD } from "@/lib/i18n";
+import {
+  OperationType,
+  auth,
+  db,
+  handleFirestoreError,
+  signInWithGoogle,
+} from "@/lib/firebase";
 import { Artwork, B2BInventoryItem, Lang } from "@/lib/types";
 
 interface B2BModuleProps {
@@ -21,27 +29,42 @@ export default function B2BModule({
   const t = dictionary[lang].b2b;
   const uid = useId();
 
+  // Clean empty state for production (no pre-filled fake notary data)
   const [dossierType, setDossierType] = useState<"succession" | "assurance" | "partage">("succession");
-  const [firm, setFirm] = useState<string>("Étude Notariale Pelletier & Associés (Montréal)");
-  const [officer, setOfficer] = useState<string>("Me Catherine Pelletier, notaire");
-  const [refDossier, setRefDossier] = useState<string>("SUCC-2026-0418");
-  const [notes, setNotes] = useState<string>(
-    "Inventaire successoral préliminaire des œuvres conservées à la résidence d'Outremont."
-  );
+  const [firm, setFirm] = useState<string>("");
+  const [officer, setOfficer] = useState<string>("");
+  const [refDossier, setRefDossier] = useState<string>("");
+  const [notes, setNotes] = useState<string>("");
 
   const [newArtist, setNewArtist] = useState("");
   const [newTitle, setNewTitle] = useState("");
-  const [newMedium, setNewMedium] = useState("Huile sur toile");
-  const [newDims, setNewDims] = useState("76 × 61 cm");
-  const [newMin, setNewMin] = useState("1800");
-  const [newMax, setNewMax] = useState("2600");
+  const [newMedium, setNewMedium] = useState("");
+  const [newDims, setNewDims] = useState("");
+  const [newMin, setNewMin] = useState("");
+  const [newMax, setNewMax] = useState("");
 
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [savingDossier, setSavingDossier] = useState(false);
   const [publishingId, setPublishingId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState("");
 
   const totalMin = items.reduce((sum, i) => sum + i.estimation_min_cad, 0);
   const totalMax = items.reduce((sum, i) => sum + i.estimation_max_cad, 0);
+
+  const ensureSignedIn = async () => {
+    if (auth.currentUser) return auth.currentUser;
+    const res = await signInWithGoogle();
+    if (!res.user) {
+      setStatusMsg(
+        res.error ||
+          (lang === "fr"
+            ? "Connexion Google requise pour sauvegarder ou publier dans Firestore."
+            : "Google Sign-In required to save or publish to Firestore.")
+      );
+      return null;
+    }
+    return res.user;
+  };
 
   const handleAddLot = (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,16 +76,56 @@ export default function B2BModule({
       reference: `LOT-${String(items.length + 1).padStart(3, "0")}`,
       artiste: newArtist.trim(),
       titre: newTitle.trim(),
-      medium: newMedium.trim() || "Huile sur toile",
-      dimensions: newDims.trim() || "À mesurer",
-      etat_physique: lang === "fr" ? "Bon état général" : "Good overall condition",
-      indice_confiance: 86,
+      medium: newMedium.trim() || (lang === "fr" ? "Huile sur toile" : "Oil on canvas"),
+      dimensions: newDims.trim() || (lang === "fr" ? "À mesurer" : "To be measured"),
+      etat_physique: lang === "fr" ? "À inspecter" : "Pending inspection",
+      indice_confiance: 85,
       estimation_min_cad: minVal,
       estimation_max_cad: maxVal,
       validation_humaine_requise: maxVal >= 2500,
     });
     setNewArtist("");
     setNewTitle("");
+    setNewMedium("");
+    setNewDims("");
+    setNewMin("");
+    setNewMax("");
+  };
+
+  const handleSaveDossier = async () => {
+    if (!firm.trim() || !officer.trim() || !refDossier.trim()) {
+      setStatusMsg(
+        lang === "fr"
+          ? "Veuillez renseigner l'étude/cabinet, le responsable et la référence du dossier avant de sauvegarder."
+          : "Please enter the firm, officer, and dossier reference before saving."
+      );
+      return;
+    }
+    setSavingDossier(true);
+    setStatusMsg("");
+    try {
+      const user = await ensureSignedIn();
+      if (!user) return;
+      const docRef = await addDoc(collection(db, "b2bDossiers"), {
+        ownerUid: user.uid,
+        dossier_type: dossierType,
+        etude_ou_cabinet: firm.trim().slice(0, 160),
+        responsable: officer.trim().slice(0, 120),
+        reference_dossier: refDossier.trim().slice(0, 80),
+        notes: notes.trim().slice(0, 1000),
+        itemsCount: items.length,
+        updatedAt: new Date().toISOString(),
+      });
+      setStatusMsg(
+        lang === "fr"
+          ? `Dossier B2B sauvegardé dans Cloud Firestore (ID : ${docRef.id}).`
+          : `B2B dossier saved to Cloud Firestore (ID: ${docRef.id}).`
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, "b2bDossiers");
+    } finally {
+      setSavingDossier(false);
+    }
   };
 
   const handleExportPdf = async () => {
@@ -75,9 +138,9 @@ export default function B2BModule({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           dossier_type: dossierType,
-          etude_ou_cabinet: firm,
-          responsable: officer,
-          reference_dossier: refDossier,
+          etude_ou_cabinet: firm.trim() || "Non spécifié",
+          responsable: officer.trim() || "Non spécifié",
+          reference_dossier: refDossier.trim() || "SANS-REF",
           lang,
           notes,
           items: items.map((i) => ({
@@ -121,35 +184,44 @@ export default function B2BModule({
     setPublishingId(item.id);
     setStatusMsg("");
     try {
+      const user = await ensureSignedIn();
+      if (!user) return;
       const avgPrice = Math.round((item.estimation_min_cad + item.estimation_max_cad) / 2) || 1500;
-      const res = await fetch("/api/artworks", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          titre: item.titre,
-          artiste: item.artiste,
-          medium_fr: item.medium,
-          medium_en: item.medium,
-          dimensions_cm: item.dimensions,
-          prix_cad: avgPrice,
-          region_qc: "Montréal, QC",
-          provenance_fr: `Dossier B2B ${refDossier} — ${firm}`,
-          provenance_en: `B2B Dossier ${refDossier} — ${firm}`,
-          indice_confiance: item.indice_confiance,
-          validation_humaine_requise: item.validation_humaine_requise,
-          source_b2b: true,
-        }),
-      });
-      if (!res.ok) throw new Error(await res.text());
-      const data = await res.json();
-      onMarkPublished(item.id, data.artwork);
+      const needsHuman = item.validation_humaine_requise || avgPrice >= 2500 || item.indice_confiance < 70;
+      const payload = {
+        ownerUid: user.uid,
+        titre: item.titre.slice(0, 160),
+        artiste: item.artiste.slice(0, 120),
+        annee: String(new Date().getFullYear()),
+        medium_fr: item.medium.slice(0, 160),
+        medium_en: item.medium.slice(0, 160),
+        dimensions_cm: item.dimensions.slice(0, 80),
+        prix_cad: avgPrice,
+        region_qc: "Québec, QC",
+        provenance_fr: `Dossier B2B ${refDossier || "Succession"} — ${firm || "Mandat notarial"}`.slice(0, 240),
+        provenance_en: `B2B Dossier ${refDossier || "Estate"} — ${firm || "Notarial mandate"}`.slice(0, 240),
+        indice_confiance: item.indice_confiance,
+        validation_humaine_requise: needsHuman,
+        status: needsHuman ? "pending_review" : "available",
+        categorie: "patrimoine",
+        image_key: "montroyal",
+        source_b2b: true,
+        createdAt: new Date().toISOString(),
+      };
+
+      const docRef = await addDoc(collection(db, "artworks"), payload);
+      onMarkPublished(item.id, { id: docRef.id, ...payload });
       setStatusMsg(
-        lang === "fr"
-          ? `« ${item.titre} » est maintenant en vente sur le catalogue Oeuvralis.`
-          : `"${item.titre}" is now live in the Oeuvralis marketplace catalogue.`
+        needsHuman
+          ? lang === "fr"
+            ? `« ${item.titre} » enregistré dans Firestore en attente de contre-expertise (pending_review > 2 500 $ CA).`
+            : `"${item.titre}" saved to Firestore as pending_review (> CAD $2,500).`
+          : lang === "fr"
+            ? `« ${item.titre} » publié dans Cloud Firestore et visible au catalogue.`
+            : `"${item.titre}" published to Cloud Firestore and live in the catalogue.`
       );
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : "Erreur de publication");
+      handleFirestoreError(err, OperationType.CREATE, "artworks");
     } finally {
       setPublishingId(null);
     }
@@ -167,15 +239,26 @@ export default function B2BModule({
           </h2>
           <p className="mt-2 max-w-3xl text-sm text-[var(--ink-secondary)]">{t.subtitle}</p>
         </div>
-        <button
-          type="button"
-          onClick={handleExportPdf}
-          disabled={exportingPdf || items.length === 0}
-          className="inline-flex min-h-[48px] items-center justify-center gap-2 bg-[var(--ink)] px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--bg)] transition hover:bg-[var(--accent)] hover:text-white disabled:opacity-60"
-        >
-          <FileDown className="h-4 w-4" aria-hidden="true" />
-          {exportingPdf ? t.exportingPdf : t.exportPdfBtn}
-        </button>
+        <div className="flex flex-wrap gap-2.5">
+          <button
+            type="button"
+            onClick={handleSaveDossier}
+            disabled={savingDossier}
+            className="inline-flex min-h-[46px] items-center justify-center gap-2 border border-[var(--border-strong)] bg-transparent px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ink)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
+          >
+            <Save className="h-4 w-4" aria-hidden="true" />
+            {lang === "fr" ? "Sauvegarder (Firestore)" : "Save Dossier (Firestore)"}
+          </button>
+          <button
+            type="button"
+            onClick={handleExportPdf}
+            disabled={exportingPdf || items.length === 0}
+            className="inline-flex min-h-[46px] items-center justify-center gap-2 bg-[var(--ink)] px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--bg)] transition hover:bg-[var(--accent)] hover:text-white disabled:opacity-50"
+          >
+            <FileDown className="h-4 w-4" aria-hidden="true" />
+            {exportingPdf ? t.exportingPdf : t.exportPdfBtn}
+          </button>
+        </div>
       </div>
 
       {statusMsg && (
@@ -188,7 +271,7 @@ export default function B2BModule({
         </p>
       )}
 
-      {/* Mandate Metadata */}
+      {/* Mandate Metadata — Clean Empty Production Inputs */}
       <div className="grid grid-cols-1 gap-4 border border-[var(--border)] bg-[var(--surface)] p-6 md:grid-cols-2 lg:grid-cols-4">
         <div className="space-y-1.5">
           <label htmlFor={`${uid}-type`} className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink-muted)]">
@@ -213,9 +296,11 @@ export default function B2BModule({
           <input
             id={`${uid}-firm`}
             type="text"
+            maxLength={160}
             value={firm}
             onChange={(e) => setFirm(e.target.value)}
-            className="min-h-[44px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
+            placeholder={lang === "fr" ? "Nom de l'étude ou de l'assureur" : "Firm or insurer name"}
+            className="min-h-[44px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)]"
           />
         </div>
 
@@ -226,9 +311,11 @@ export default function B2BModule({
           <input
             id={`${uid}-officer`}
             type="text"
+            maxLength={120}
             value={officer}
             onChange={(e) => setOfficer(e.target.value)}
-            className="min-h-[44px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
+            placeholder={lang === "fr" ? "Me / Liquidateur responsable" : "Responsible officer"}
+            className="min-h-[44px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)]"
           />
         </div>
 
@@ -239,9 +326,11 @@ export default function B2BModule({
           <input
             id={`${uid}-ref`}
             type="text"
+            maxLength={80}
             value={refDossier}
             onChange={(e) => setRefDossier(e.target.value)}
-            className="min-h-[44px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
+            placeholder="EX. SUCC-2027-001"
+            className="min-h-[44px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)]"
           />
         </div>
 
@@ -252,9 +341,11 @@ export default function B2BModule({
           <input
             id={`${uid}-notes`}
             type="text"
+            maxLength={1000}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            className="min-h-[44px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
+            placeholder={lang === "fr" ? "Lieu de conservation, contexte du mandat, remarques…" : "Storage location, mandate context, remarks…"}
+            className="min-h-[44px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)]"
           />
         </div>
       </div>
@@ -274,53 +365,63 @@ export default function B2BModule({
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border)]">
-              {items.map((item) => (
-                <tr key={item.id} className="transition hover:bg-[var(--surface-elevated)]">
-                  <td className="tabular-nums px-5 py-4 font-mono text-xs text-[var(--ink-muted)]">
-                    {item.reference}
-                  </td>
-                  <td className="px-5 py-4">
-                    <p className="text-xs font-semibold uppercase tracking-[0.1em] text-[var(--ink)]">
-                      {item.artiste}
-                    </p>
-                    <p className="font-serif-display text-base italic text-[var(--ink-secondary)]">
-                      {item.titre}
-                    </p>
-                  </td>
-                  <td className="px-5 py-4 text-xs text-[var(--ink-secondary)]">
-                    <p>{item.medium}</p>
-                    <p className="text-[var(--ink-muted)]">{item.dimensions}</p>
-                  </td>
-                  <td className="px-5 py-4 text-xs">
-                    <p className="text-[var(--ink-secondary)]">{item.etat_physique}</p>
-                    <span className="tabular-nums mt-1 inline-block bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent)]">
-                      IA {item.indice_confiance}%
-                    </span>
-                  </td>
-                  <td className="tabular-nums px-5 py-4 font-semibold text-[var(--ink)]">
-                    {formatCAD(item.estimation_min_cad, lang)} –{" "}
-                    {formatCAD(item.estimation_max_cad, lang)}
-                  </td>
-                  <td className="px-5 py-4 text-right">
-                    {item.published_id ? (
-                      <span className="inline-flex items-center gap-1.5 border border-emerald-600/40 bg-emerald-600/10 px-3 py-1 text-xs font-medium text-emerald-700">
-                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        {t.listedBadge}
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => handlePublishToMarket(item)}
-                        disabled={publishingId === item.id}
-                        className="inline-flex min-h-[38px] items-center gap-1.5 border border-[var(--ink)] bg-transparent px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--ink)] transition hover:bg-[var(--ink)] hover:text-[var(--bg)] disabled:opacity-50"
-                      >
-                        <Store className="h-3.5 w-3.5" aria-hidden="true" />
-                        {t.listOnMarket}
-                      </button>
-                    )}
+              {items.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-5 py-10 text-center text-xs text-[var(--ink-muted)]">
+                    {lang === "fr"
+                      ? "Aucun lot dans ce dossier. Ajoutez un lot ci-dessous ou transférez une œuvre depuis l'onglet Analyse IA."
+                      : "No lots in this dossier yet. Add a lot below or send an analyzed work from the AI Analyzer tab."}
                   </td>
                 </tr>
-              ))}
+              ) : (
+                items.map((item) => (
+                  <tr key={item.id} className="transition hover:bg-[var(--surface-elevated)]">
+                    <td className="tabular-nums px-5 py-4 font-mono text-xs text-[var(--ink-muted)]">
+                      {item.reference}
+                    </td>
+                    <td className="px-5 py-4">
+                      <p className="text-xs font-semibold uppercase tracking-[0.1em] text-[var(--ink)]">
+                        {item.artiste}
+                      </p>
+                      <p className="font-serif-display text-base italic text-[var(--ink-secondary)]">
+                        {item.titre}
+                      </p>
+                    </td>
+                    <td className="px-5 py-4 text-xs text-[var(--ink-secondary)]">
+                      <p>{item.medium}</p>
+                      <p className="text-[var(--ink-muted)]">{item.dimensions}</p>
+                    </td>
+                    <td className="px-5 py-4 text-xs">
+                      <p className="text-[var(--ink-secondary)]">{item.etat_physique}</p>
+                      <span className="tabular-nums mt-1 inline-block bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent)]">
+                        IA {item.indice_confiance}%
+                      </span>
+                    </td>
+                    <td className="tabular-nums px-5 py-4 font-semibold text-[var(--ink)]">
+                      {formatCAD(item.estimation_min_cad, lang)} –{" "}
+                      {formatCAD(item.estimation_max_cad, lang)}
+                    </td>
+                    <td className="px-5 py-4 text-right">
+                      {item.published_id ? (
+                        <span className="inline-flex items-center gap-1.5 border border-emerald-600/40 bg-emerald-600/10 px-3 py-1 text-xs font-medium text-emerald-700">
+                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          {t.listedBadge}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handlePublishToMarket(item)}
+                          disabled={publishingId === item.id}
+                          className="inline-flex min-h-[38px] items-center gap-1.5 border border-[var(--ink)] bg-transparent px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--ink)] transition hover:bg-[var(--ink)] hover:text-[var(--bg)] disabled:opacity-50"
+                        >
+                          <Store className="h-3.5 w-3.5" aria-hidden="true" />
+                          {t.listOnMarket}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

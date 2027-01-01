@@ -21,6 +21,23 @@ const ARTWORK_ANALYSIS_SCHEMA = {
       },
       required: ["min", "max"],
     },
+    cadre: {
+      type: "object",
+      properties: {
+        present: { type: "boolean" },
+        composition: { type: "string" },
+        etat_cadre: { type: "string" },
+        valeur_estimee_cad: {
+          type: "object",
+          properties: {
+            min: { type: "number" },
+            max: { type: "number" },
+          },
+          required: ["min", "max"],
+        },
+      },
+      required: ["present", "composition", "etat_cadre", "valeur_estimee_cad"],
+    },
     notes_evaluation: { type: "string" },
   },
   required: [
@@ -33,40 +50,10 @@ const ARTWORK_ANALYSIS_SCHEMA = {
     "anomalies_visibles",
     "indice_confiance",
     "fourchette_prix_cad",
+    "cadre",
     "notes_evaluation",
   ],
 };
-
-function buildDemoFallback(lang: string, artistHint: string, hasBack: boolean, reason: string) {
-  const isFr = lang === "fr";
-  return {
-    mode: "demo" as const,
-    model: process.env.GEMINI_MODEL || "gemini-helium",
-    avertissement_legal: isFr
-      ? "Analyse préliminaire IA : ne constitue pas un certificat officiel d'authenticité ni une évaluation agréée. Une validation par un évaluateur humain partenaire est requise au-delà de 2 500 $ CA ou en cas d'anomalie."
-      : "Preliminary AI analysis: does not constitute an official certificate of authenticity or certified appraisal. Human appraiser review is required above CAD $2,500 or when anomalies are detected.",
-    artiste_detecte: artistHint || (isFr ? "Artiste québécois (signature à confirmer)" : "Quebec artist (signature to confirm)"),
-    titre: isFr ? "Sans titre (Composition analysée en mode démo)" : "Untitled (Demo mode analysis)",
-    medium: isFr ? "Huile sur toile tendue sur châssis bois" : "Oil on stretched canvas",
-    dimensions_estimees: "76 × 61 cm (30 × 24 po)",
-    ocr_annotations: [
-      isFr ? "Signature manuscrite détectée en bas à droite (mode démo)" : "Handwritten signature detected bottom-right (demo mode)",
-      hasBack
-        ? isFr ? "Étiquette de galerie détectée au verso" : "Gallery label detected on verso"
-        : isFr ? "Aucun verso fourni" : "No verso photo provided",
-    ],
-    etat_physique: isFr
-      ? "Très bon état apparent ; métadonnées EXIF/GPS supprimées (Loi 25)."
-      : "Very good apparent condition; EXIF/GPS metadata stripped (Law 25).",
-    anomalies_visibles: [
-      isFr ? "Légère usure de bordure (vérification visuelle recommandée)" : "Minor edge wear (visual check recommended)",
-    ],
-    indice_confiance: 78,
-    fourchette_prix_cad: { min: 1800, max: 2950 },
-    validation_humaine_requise: true,
-    notes_evaluation: reason,
-  };
-}
 
 export async function POST(req: NextRequest) {
   try {
@@ -75,9 +62,28 @@ export async function POST(req: NextRequest) {
     const backFile = form.get("back_image");
     const artistHint = String(form.get("artist_hint") || "").trim();
     const lang = String(form.get("lang") || "fr");
+    const isFramed = String(form.get("is_framed") || "auto"); // auto | yes | no
+    const frameComposition = String(form.get("frame_composition") || "").trim();
+    const frameManualValueRaw = String(form.get("frame_manual_value_cad") || "").trim();
+    const frameManualValue = frameManualValueRaw ? Number(frameManualValueRaw) : null;
 
     if (!(frontFile instanceof File)) {
       return NextResponse.json({ detail: "front_image is required" }, { status: 400 });
+    }
+
+    const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+    const modelName = process.env.GEMINI_MODEL || "gemini-helium";
+
+    if (!apiKey || apiKey === "votre_cle_ici") {
+      return NextResponse.json(
+        {
+          detail:
+            lang === "fr"
+              ? "Service d'analyse Gemini Vision en attente d'activation : aucune clé GEMINI_API_KEY de production n'est configurée sur ce service. Vous pouvez toutefois utiliser l'estimateur manuel du cadre ci-dessous."
+              : "Gemini Vision analysis service pending activation: no production GEMINI_API_KEY is configured on this service. You can still use the manual frame estimator below.",
+        },
+        { status: 503 }
+      );
     }
 
     // Strip EXIF/GPS from seller uploads (Quebec Law 25)
@@ -88,30 +94,25 @@ export async function POST(req: NextRequest) {
 
     const cleanBack =
       backFile instanceof File
-        ? await sharp(Buffer.from(await backFile.arrayBuffer())).rotate().jpeg({ quality: 90 }).toBuffer()
+        ? await sharp(Buffer.from(await backFile.arrayBuffer()))
+            .rotate()
+            .jpeg({ quality: 90 })
+            .toBuffer()
         : null;
-
-    const apiKey = (process.env.GEMINI_API_KEY || "").trim();
-    const modelName = process.env.GEMINI_MODEL || "gemini-helium";
-
-    if (!apiKey || apiKey === "votre_cle_ici") {
-      return NextResponse.json(
-        buildDemoFallback(
-          lang,
-          artistHint,
-          Boolean(cleanBack),
-          lang === "fr"
-            ? "Résultat en mode démo (clé GEMINI_API_KEY non configurée sur ce service)."
-            : "Demo mode output (GEMINI_API_KEY not configured on this service)."
-        )
-      );
-    }
 
     const ai = new GoogleGenAI({ apiKey });
     const targetLang = lang === "fr" ? "français (Québec)" : "English (Canada)";
+    const frameDirective =
+      isFramed === "no"
+        ? "Le vendeur indique que l'œuvre n'est PAS encadrée (cadre.present = false, valeur_estimee_cad = 0)."
+        : isFramed === "yes"
+          ? `Le vendeur indique que l'œuvre EST encadrée. Composition précisée : '${frameComposition || "à identifier visuellement"}'. Évalue la composition, l'état et la valeur marchande estimée du cadre seul en CAD.`
+          : `Détermine visuellement si l'œuvre est encadrée (cadre.present). Si oui, identifie la composition du cadre (${frameComposition || "bois massif, feuille d'or, métal, résine, etc."}), son état et sa valeur estimée séparée en CAD.`;
+
     const prompt =
       `Tu es un assistant expert du marché secondaire des arts visuels au Québec pour Oeuvralis. Réponds en ${targetLang}. ` +
-      "Analyse la photo du recto (et du verso si fournie) : OCR des signatures/étiquettes, médium, dimensions estimées, état physique, anomalies visibles, indice de confiance (0 à 100) et fourchette de prix en CAD. " +
+      "Analyse la photo du recto (et du verso si fournie) : OCR des signatures/étiquettes, médium, dimensions estimées, état physique, anomalies visibles, indice de confiance (0 à 100) et fourchette de prix de l'œuvre seule en CAD. " +
+      `${frameDirective} ` +
       `Ne certifie jamais légalement l'authenticité. Indice vendeur : '${artistHint || "aucun"}'.`;
 
     const inputItems: Array<Record<string, unknown>> = [
@@ -134,7 +135,26 @@ export async function POST(req: NextRequest) {
     });
 
     const parsed = JSON.parse(interaction.output_text || "{}");
-    const maxPrice = Number(parsed?.fourchette_prix_cad?.max || 0);
+
+    // Apply explicit user overrides for frame if provided
+    if (isFramed === "no") {
+      parsed.cadre = {
+        present: false,
+        composition: lang === "fr" ? "Aucun cadre" : "Unframed",
+        etat_cadre: "N/A",
+        valeur_estimee_cad: { min: 0, max: 0 },
+        source: "manuel",
+      };
+    } else if (parsed.cadre) {
+      parsed.cadre.source = frameManualValue !== null && !Number.isNaN(frameManualValue) ? "manuel" : "ia";
+      if (frameComposition) parsed.cadre.composition = frameComposition;
+      if (frameManualValue !== null && !Number.isNaN(frameManualValue) && frameManualValue >= 0) {
+        parsed.cadre.present = true;
+        parsed.cadre.valeur_estimee_cad = { min: frameManualValue, max: frameManualValue };
+      }
+    }
+
+    const maxPrice = Number(parsed?.fourchette_prix_cad?.max || 0) + Number(parsed?.cadre?.valeur_estimee_cad?.max || 0);
     const confidence = Number(parsed?.indice_confiance || 0);
     const anomalies = Array.isArray(parsed?.anomalies_visibles) ? parsed.anomalies_visibles : [];
     const validationHumaine = maxPrice >= 2500 || confidence < 70 || anomalies.length > 0;
@@ -144,21 +164,20 @@ export async function POST(req: NextRequest) {
       model: modelName,
       avertissement_legal:
         lang === "fr"
-          ? "Analyse préliminaire IA : ne constitue pas un certificat officiel d'authenticité ni une évaluation agréée."
-          : "Preliminary AI analysis: does not constitute an official certificate of authenticity or certified appraisal.",
+          ? "Analyse préliminaire IA : ne constitue pas un certificat officiel d'authenticité ni une évaluation agréée. Une validation par un évaluateur humain partenaire est requise au-delà de 2 500 $ CA ou en cas d'anomalie."
+          : "Preliminary AI analysis: does not constitute an official certificate of authenticity or certified appraisal. Human appraiser review is required above CAD $2,500 or when anomalies are detected.",
       validation_humaine_requise: validationHumaine,
       ...parsed,
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "unknown";
-    if (msg.includes("API_KEY_INVALID") || msg.includes("401") || msg.includes("403") || msg.includes("API key")) {
+    if (msg.includes("API_KEY_INVALID") || msg.includes("401") || msg.includes("403")) {
       return NextResponse.json(
-        buildDemoFallback(
-          "fr",
-          "",
-          false,
-          "Bascule automatique en mode démo : clé GEMINI_API_KEY non valide ou absente."
-        )
+        {
+          detail:
+            "Clé GEMINI_API_KEY refusée par Google AI Studio. Vérifiez le secret de production configuré sur Cloud Run.",
+        },
+        { status: 503 }
       );
     }
     return NextResponse.json({ detail: `Erreur analyse IA : ${msg}` }, { status: 500 });

@@ -22,6 +22,17 @@ export interface Artwork {
   source_b2b?: boolean;
 }
 
+export interface FrameEvaluation {
+  present: boolean;
+  composition: string;
+  etat_cadre: string;
+  valeur_estimee_cad: {
+    min: number;
+    max: number;
+  };
+  source: "ia" | "manuel";
+}
+
 export interface AnalysisResult {
   mode: "live" | "demo";
   model?: string;
@@ -37,6 +48,7 @@ export interface AnalysisResult {
     min: number;
     max: number;
   };
+  cadre?: FrameEvaluation;
   validation_humaine_requise: boolean;
   notes_evaluation: string;
   avertissement_legal: string;

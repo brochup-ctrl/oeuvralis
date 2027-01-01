@@ -1,0 +1,107 @@
+{
+  "entities": {
+    "Artwork": {
+      "title": "Artwork",
+      "description": "Oeuvre d'art publiée sur la place de marché Oeuvralis.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "titre": { "type": "string", "maxLength": 160 },
+        "artiste": { "type": "string", "maxLength": 120 },
+        "annee": { "type": "string", "maxLength": 16 },
+        "medium_fr": { "type": "string", "maxLength": 160 },
+        "medium_en": { "type": "string", "maxLength": 160 },
+        "dimensions_cm": { "type": "string", "maxLength": 80 },
+        "prix_cad": { "type": "number" },
+        "region_qc": { "type": "string", "maxLength": 120 },
+        "provenance_fr": { "type": "string", "maxLength": 240 },
+        "provenance_en": { "type": "string", "maxLength": 240 },
+        "indice_confiance": { "type": "integer" },
+        "validation_humaine_requise": { "type": "boolean" },
+        "status": { "type": "string", "maxLength": 32 },
+        "categorie": { "type": "string", "maxLength": 40 },
+        "image_key": { "type": "string", "maxLength": 64 },
+        "source_b2b": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": [
+        "ownerUid",
+        "titre",
+        "artiste",
+        "medium_fr",
+        "dimensions_cm",
+        "prix_cad",
+        "indice_confiance",
+        "validation_humaine_requise",
+        "status",
+        "createdAt"
+      ]
+    },
+    "B2BDossier": {
+      "title": "B2BDossier",
+      "description": "Dossier d'inventaire successoral ou d'assurance B2B privé appartenant à son créateur.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "dossier_type": { "type": "string", "maxLength": 32 },
+        "etude_ou_cabinet": { "type": "string", "maxLength": 160 },
+        "responsable": { "type": "string", "maxLength": 120 },
+        "reference_dossier": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "itemsCount": { "type": "integer" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": [
+        "ownerUid",
+        "dossier_type",
+        "etude_ou_cabinet",
+        "responsable",
+        "reference_dossier",
+        "updatedAt"
+      ]
+    },
+    "EscrowOrder": {
+      "title": "EscrowOrder",
+      "description": "Demande d'acquisition en entiercement initiée par un acheteur authentifié.",
+      "type": "object",
+      "properties": {
+        "buyerUid": { "type": "string", "maxLength": 128 },
+        "artworkId": { "type": "string", "maxLength": 128 },
+        "artworkTitle": { "type": "string", "maxLength": 160 },
+        "artist": { "type": "string", "maxLength": 120 },
+        "buyerName": { "type": "string", "maxLength": 120 },
+        "buyerEmail": { "type": "string", "maxLength": 160 },
+        "shippingCity": { "type": "string", "maxLength": 120 },
+        "amountCad": { "type": "number" },
+        "loi25Consent": { "type": "boolean" },
+        "status": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": [
+        "buyerUid",
+        "artworkId",
+        "artworkTitle",
+        "buyerName",
+        "buyerEmail",
+        "amountCad",
+        "loi25Consent",
+        "status",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/artworks/{artworkId}": {
+      "schema": "Artwork",
+      "description": "Catalogue public en lecture des œuvres validées, création/modification réservée au propriétaire authentifié."
+    },
+    "/b2bDossiers/{dossierId}": {
+      "schema": "B2BDossier",
+      "description": "Dossiers B2B privés accessibles uniquement au propriétaire authentifié."
+    },
+    "/escrowOrders/{orderId}": {
+      "schema": "EscrowOrder",
+      "description": "Commandes d'entiercement privées accessibles uniquement à l'acheteur authentifié."
+    }
+  }
+}

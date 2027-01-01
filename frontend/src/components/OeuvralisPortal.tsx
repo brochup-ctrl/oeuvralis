@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import { User, onAuthStateChanged } from "firebase/auth";
+import { collection, onSnapshot, query as fsQuery, where } from "firebase/firestore";
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -9,7 +11,10 @@ import {
   Frame,
   Globe,
   Lock,
+  LogIn,
+  LogOut,
   Moon,
+  PlusCircle,
   ScanSearch,
   Search,
   ShieldCheck,
@@ -19,9 +24,16 @@ import {
 } from "lucide-react";
 import { dictionary, formatCAD } from "@/lib/i18n";
 import {
+  OperationType,
+  auth,
+  db,
+  handleFirestoreError,
+  signInWithGoogle,
+  signOutUser,
+} from "@/lib/firebase";
+import {
   Artwork,
   B2BInventoryItem,
-  HealthStatus,
   Lang,
   PortalTab,
   getArtworkImageSrc,
@@ -30,8 +42,9 @@ import WallSimulator from "./WallSimulator";
 import ArtworkAnalyzer from "./ArtworkAnalyzer";
 import B2BModule from "./B2BModule";
 import EscrowDialog from "./EscrowDialog";
+import SubmitArtworkDialog from "./SubmitArtworkDialog";
 
-const FALLBACK_ARTWORKS: Artwork[] = [
+const CURATED_ARTWORKS: Artwork[] = [
   {
     id: "oeu-101",
     titre: "Matin d'octobre sur Charlevoix",
@@ -137,47 +150,19 @@ const FALLBACK_ARTWORKS: Artwork[] = [
   },
 ];
 
-const INITIAL_B2B_ITEMS: B2BInventoryItem[] = [
-  {
-    id: "lot-init-1",
-    reference: "LOT-001",
-    artiste: "Henriette Arsenault",
-    titre: "Hiver sur l'Île d'Orléans",
-    medium: "Huile sur toile, cadre en noyer",
-    dimensions: "76 × 61 cm",
-    etat_physique: "Très bon état ; vernis homogène",
-    indice_confiance: 91,
-    estimation_min_cad: 2200,
-    estimation_max_cad: 3100,
-    validation_humaine_requise: true,
-  },
-  {
-    id: "lot-init-2",
-    reference: "LOT-002",
-    artiste: "Robert Côté",
-    titre: "Composition géométrique n° 7",
-    medium: "Acrylique sur panneau de bois",
-    dimensions: "61 × 51 cm",
-    etat_physique: "Bon état ; légère marque en bordure droite",
-    indice_confiance: 84,
-    estimation_min_cad: 1100,
-    estimation_max_cad: 1650,
-    validation_humaine_requise: false,
-  },
-];
-
-const CATEGORY_KEYS = ["all", "paysage", "abstrait", "contemporain", "patrimoine"] as const;
+const CATEGORY_KEYS = ["all", "paysage", "abstrait", "contemporain", "sculpture", "patrimoine", "autre"] as const;
 
 export default function OeuvralisPortal() {
   const [lang, setLang] = useState<Lang>("fr");
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [activeTab, setActiveTab] = useState<PortalTab>("catalogue");
-  const [artworks, setArtworks] = useState<Artwork[]>(FALLBACK_ARTWORKS);
-  const [selectedArtwork, setSelectedArtwork] = useState<Artwork>(FALLBACK_ARTWORKS[0]);
+  const [user, setUser] = useState<User | null>(null);
+  const [artworks, setArtworks] = useState<Artwork[]>(CURATED_ARTWORKS);
+  const [selectedArtwork, setSelectedArtwork] = useState<Artwork>(CURATED_ARTWORKS[0]);
   const [quickViewArtwork, setQuickViewArtwork] = useState<Artwork | null>(null);
   const [escrowArtwork, setEscrowArtwork] = useState<Artwork | null>(null);
-  const [b2bItems, setB2BItems] = useState<B2BInventoryItem[]>(INITIAL_B2B_ITEMS);
-  const [health, setHealth] = useState<HealthStatus | null>(null);
+  const [submitOpen, setSubmitOpen] = useState<boolean>(false);
+  const [b2bItems, setB2BItems] = useState<B2BInventoryItem[]>([]);
 
   const [category, setCategory] = useState<(typeof CATEGORY_KEYS)[number]>("all");
   const [query, setQuery] = useState<string>("");
@@ -211,20 +196,26 @@ export default function OeuvralisPortal() {
   }, [quickViewArtwork]);
 
   useEffect(() => {
-    fetch("/api/health")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => data && setHealth(data))
-      .catch(() => null);
-
-    fetch("/api/artworks")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data?.artworks?.length) {
-          setArtworks(data.artworks);
-          setSelectedArtwork(data.artworks[0]);
+    const unsubAuth = onAuthStateChanged(auth, (u) => setUser(u));
+    const q = fsQuery(collection(db, "artworks"), where("status", "==", "available"));
+    const unsubArt = onSnapshot(
+      q,
+      (snap) => {
+        const remote = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Artwork, "id">) }));
+        setArtworks([...remote, ...CURATED_ARTWORKS]);
+      },
+      (err) => {
+        try {
+          handleFirestoreError(err, OperationType.LIST, "artworks");
+        } catch {
+          // Keep curated works visible if rules are still propagating
         }
-      })
-      .catch(() => null);
+      }
+    );
+    return () => {
+      unsubAuth();
+      unsubArt();
+    };
   }, []);
 
   const switchTab = (nextTab: PortalTab) => {
@@ -282,7 +273,7 @@ export default function OeuvralisPortal() {
     { id: "b2b", label: t.nav.b2b, icon: <Building2 className="h-3.5 w-3.5" aria-hidden="true" /> },
   ];
 
-  const spotlight = artworks[0] || FALLBACK_ARTWORKS[0];
+  const spotlight = artworks[0] || CURATED_ARTWORKS[0];
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--bg)] text-[var(--ink)]">
@@ -331,19 +322,34 @@ export default function OeuvralisPortal() {
           </nav>
 
           <div className="flex items-center gap-2">
-            {health && (
-              <span
-                title={health.gemini_configured ? `Gemini ${health.gemini_model}` : "Mode démo"}
-                className="hidden items-center gap-1.5 border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--ink-muted)] xl:inline-flex"
+            <button
+              type="button"
+              onClick={() => setSubmitOpen(true)}
+              className="inline-flex h-9 items-center gap-1.5 bg-[var(--ink)] px-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--bg)] transition hover:bg-[var(--accent)] hover:text-white"
+            >
+              <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{lang === "fr" ? "Vendre" : "Sell"}</span>
+            </button>
+
+            {user ? (
+              <button
+                type="button"
+                onClick={() => signOutUser()}
+                title={user.email || ""}
+                className="inline-flex h-9 items-center gap-1.5 border border-[var(--border)] bg-[var(--surface)] px-3 text-[11px] font-medium text-[var(--ink)] transition hover:border-[var(--accent)]"
               >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    health.gemini_configured ? "bg-emerald-600" : "bg-amber-600"
-                  }`}
-                  aria-hidden="true"
-                />
-                {health.gemini_configured ? "Gemini Vision" : "Mode Démo"}
-              </span>
+                <span className="max-w-[110px] truncate">{user.displayName || user.email}</span>
+                <LogOut className="h-3.5 w-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => signInWithGoogle()}
+                className="inline-flex h-9 items-center gap-1.5 border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--ink)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
+              >
+                <LogIn className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+                <span>{lang === "fr" ? "Connexion" : "Sign In"}</span>
+              </button>
             )}
 
             <button
@@ -826,6 +832,18 @@ export default function OeuvralisPortal() {
           </div>
         )}
       </dialog>
+
+      {/* Submit Artwork (Sculptures, Paintings & Other) Native <dialog> */}
+      <SubmitArtworkDialog
+        lang={lang}
+        open={submitOpen}
+        onClose={() => setSubmitOpen(false)}
+        onSubmitted={(created, isPendingReview) => {
+          if (!isPendingReview) {
+            setArtworks((prev) => [created, ...prev.filter((a) => a.id !== created.id)]);
+          }
+        }}
+      />
 
       {/* Escrow Native <dialog> */}
       <EscrowDialog

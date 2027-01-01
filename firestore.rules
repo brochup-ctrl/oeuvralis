@@ -1,0 +1,356 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Collection: artworks
+// Document ID: auto-generated (artworkId)
+// Fields:
+//   - ownerUid: string (required, immutable, 1..128 chars) - Creator UID
+//   - titre: string (required, 1..160 chars) - Artwork title
+//   - artiste: string (required, 1..120 chars) - Artist name
+//   - annee: string (optional, 0..16 chars) - Creation year
+//   - medium_fr: string (required, 1..160 chars) - Medium (FR)
+//   - medium_en: string (optional, 0..160 chars) - Medium (EN)
+//   - dimensions_cm: string (required, 1..80 chars) - Dimensions
+//   - prix_cad: number (required, > 0 && <= 10000000) - Price in CAD
+//   - region_qc: string (optional, 0..120 chars) - Quebec region
+//   - provenance_fr: string (optional, 0..240 chars) - Provenance (FR)
+//   - provenance_en: string (optional, 0..240 chars) - Provenance (EN)
+//   - indice_confiance: int (required, 0..100) - AI confidence score
+//   - validation_humaine_requise: bool (required) - Human review flag
+//   - status: string (required, enum: 'available', 'pending_review', 'reserved', 'sold', 'archived')
+//   - categorie: string (optional, enum: 'paysage', 'abstrait', 'contemporain', 'sculpture', 'patrimoine', 'autre')
+//   - image_key: string (optional, 1..64 chars) - Curated image asset key
+//   - source_b2b: bool (optional) - Originated from B2B inventory
+//   - createdAt: string (required, immutable, ISO 8601, <= 64 chars)
+//
+// Collection: b2bDossiers
+// Document ID: auto-generated (dossierId)
+// Fields:
+//   - ownerUid: string (required, immutable, 1..128 chars) - Creator UID
+//   - dossier_type: string (required, enum: 'succession', 'assurance', 'partage')
+//   - etude_ou_cabinet: string (required, 1..160 chars) - Firm or insurer name
+//   - responsable: string (required, 1..120 chars) - Responsible officer
+//   - reference_dossier: string (required, 1..80 chars) - Dossier reference
+//   - notes: string (optional, 0..1000 chars) - Private mandate notes
+//   - itemsCount: int (optional, 0..10000) - Number of inventory lots
+//   - updatedAt: string (required, ISO 8601, <= 64 chars)
+//
+// Collection: escrowOrders
+// Document ID: auto-generated (orderId)
+// Fields (immutable after creation — no client update or delete):
+//   - buyerUid: string (required, 1..128 chars) - Authenticated buyer UID
+//   - artworkId: string (required, 1..128 chars) - Referenced artwork ID
+//   - artworkTitle: string (required, 1..160 chars) - Artwork title snapshot
+//   - artist: string (optional, 0..120 chars) - Artist name snapshot
+//   - buyerName: string (required, 1..120 chars) - Buyer full name (PII)
+//   - buyerEmail: string (required, 3..160 chars, valid email) - Buyer email (PII)
+//   - shippingCity: string (optional, 0..120 chars) - Delivery city (PII)
+//   - amountCad: number (required, > 0 && <= 10000000) - Escrow amount in CAD
+//   - loi25Consent: bool (required, must be true) - Quebec Law 25 consent
+//   - status: string (required, must be 'awaiting_payment' on create)
+//   - createdAt: string (required, ISO 8601, <= 64 chars)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function uidUnchanged(field) {
+      return field in request.resource.data &&
+             request.resource.data[field] is string &&
+             request.resource.data[field] == request.auth.uid;
+    }
+
+    function uidNotModified(field) {
+      return field in request.resource.data &&
+             request.resource.data[field] == resource.data[field];
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function validStringLength(val, minLen, maxLen) {
+      return val is string &&
+             val.size() >= minLen &&
+             val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             (data[field] is string &&
+              data[field].size() >= minLen &&
+              data[field].size() <= maxLen);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() >= 3 &&
+             email.size() <= 160 &&
+             email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+             dateStr.size() >= 19 &&
+             dateStr.size() <= 64 &&
+             dateStr.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})?$');
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function requiresHumanReview(data) {
+      return data.prix_cad >= 2500 ||
+             data.indice_confiance < 70 ||
+             data.validation_humaine_requise == true;
+    }
+
+    function isValidArtwork(data) {
+      return hasOnlyAllowedFields(data, [
+               'ownerUid',
+               'titre',
+               'artiste',
+               'annee',
+               'medium_fr',
+               'medium_en',
+               'dimensions_cm',
+               'prix_cad',
+               'region_qc',
+               'provenance_fr',
+               'provenance_en',
+               'indice_confiance',
+               'validation_humaine_requise',
+               'status',
+               'categorie',
+               'image_key',
+               'source_b2b',
+               'createdAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'ownerUid',
+               'titre',
+               'artiste',
+               'medium_fr',
+               'dimensions_cm',
+               'prix_cad',
+               'indice_confiance',
+               'validation_humaine_requise',
+               'status',
+               'createdAt'
+             ]) &&
+             validStringLength(data.ownerUid, 1, 128) &&
+             validStringLength(data.titre, 1, 160) &&
+             validStringLength(data.artiste, 1, 120) &&
+             isValidOptionalString(data, 'annee', 0, 16) &&
+             validStringLength(data.medium_fr, 1, 160) &&
+             isValidOptionalString(data, 'medium_en', 0, 160) &&
+             validStringLength(data.dimensions_cm, 1, 80) &&
+             data.prix_cad is number &&
+             data.prix_cad > 0 &&
+             data.prix_cad <= 10000000 &&
+             isValidOptionalString(data, 'region_qc', 0, 120) &&
+             isValidOptionalString(data, 'provenance_fr', 0, 240) &&
+             isValidOptionalString(data, 'provenance_en', 0, 240) &&
+             data.indice_confiance is int &&
+             data.indice_confiance >= 0 &&
+             data.indice_confiance <= 100 &&
+             data.validation_humaine_requise is bool &&
+             (!(data.prix_cad >= 2500 || data.indice_confiance < 70) ||
+              data.validation_humaine_requise == true) &&
+             data.status is string &&
+             data.status in ['available', 'pending_review', 'reserved', 'sold', 'archived'] &&
+             (!('categorie' in data) ||
+              (data.categorie is string &&
+               data.categorie in ['paysage', 'abstrait', 'contemporain', 'sculpture', 'patrimoine', 'autre'])) &&
+             isValidOptionalString(data, 'image_key', 1, 64) &&
+             (!('source_b2b' in data) || data.source_b2b is bool) &&
+             isValidDateString(data.createdAt);
+    }
+
+    function isValidArtworkCreateStatus(data) {
+      return requiresHumanReview(data)
+        ? data.status == 'pending_review'
+        : data.status == 'available';
+    }
+
+    function isValidArtworkUpdateStatus() {
+      let prev = resource.data.status;
+      let next = request.resource.data.status;
+      // Clients may only manage artworks in 'available', 'pending_review', or 'archived'
+      // (never setting or modifying 'reserved'/'sold'), may never transition out of 'archived'
+      // (blocking the two-step 'pending_review' -> 'archived' -> 'available' bypass),
+      // may never self-promote from 'pending_review' to 'available', and may never keep or set
+      // 'available' when human review thresholds are triggered.
+      return prev in ['available', 'pending_review', 'archived'] &&
+             next in ['available', 'pending_review', 'archived'] &&
+             (prev != 'archived' || next == 'archived') &&
+             (prev != 'pending_review' || next in ['pending_review', 'archived']) &&
+             (next != 'available' || !requiresHumanReview(request.resource.data));
+    }
+
+    function isValidB2BDossier(data) {
+      return hasOnlyAllowedFields(data, [
+               'ownerUid',
+               'dossier_type',
+               'etude_ou_cabinet',
+               'responsable',
+               'reference_dossier',
+               'notes',
+               'itemsCount',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'ownerUid',
+               'dossier_type',
+               'etude_ou_cabinet',
+               'responsable',
+               'reference_dossier',
+               'updatedAt'
+             ]) &&
+             validStringLength(data.ownerUid, 1, 128) &&
+             data.dossier_type is string &&
+             data.dossier_type in ['succession', 'assurance', 'partage'] &&
+             validStringLength(data.etude_ou_cabinet, 1, 160) &&
+             validStringLength(data.responsable, 1, 120) &&
+             validStringLength(data.reference_dossier, 1, 80) &&
+             isValidOptionalString(data, 'notes', 0, 1000) &&
+             (!('itemsCount' in data) ||
+              (data.itemsCount is int &&
+               data.itemsCount >= 0 &&
+               data.itemsCount <= 10000)) &&
+             isValidDateString(data.updatedAt);
+    }
+
+    function isValidEscrowOrder(data) {
+      return hasOnlyAllowedFields(data, [
+               'buyerUid',
+               'artworkId',
+               'artworkTitle',
+               'artist',
+               'buyerName',
+               'buyerEmail',
+               'shippingCity',
+               'amountCad',
+               'loi25Consent',
+               'status',
+               'createdAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'buyerUid',
+               'artworkId',
+               'artworkTitle',
+               'buyerName',
+               'buyerEmail',
+               'amountCad',
+               'loi25Consent',
+               'status',
+               'createdAt'
+             ]) &&
+             validStringLength(data.buyerUid, 1, 128) &&
+             validStringLength(data.artworkId, 1, 128) &&
+             validStringLength(data.artworkTitle, 1, 160) &&
+             isValidOptionalString(data, 'artist', 0, 120) &&
+             validStringLength(data.buyerName, 1, 120) &&
+             isValidEmail(data.buyerEmail) &&
+             isValidOptionalString(data, 'shippingCity', 0, 120) &&
+             data.amountCad is number &&
+             data.amountCad > 0 &&
+             data.amountCad <= 10000000 &&
+             data.loi25Consent is bool &&
+             data.loi25Consent == true &&
+             data.status is string &&
+             data.status == 'awaiting_payment' &&
+             isValidDateString(data.createdAt);
+    }
+
+    function isValidEscrowArtworkTarget(data) {
+      return !exists(/databases/$(database)/documents/artworks/$(data.artworkId)) ||
+             (get(/databases/$(database)/documents/artworks/$(data.artworkId)).data.status == 'available' &&
+              get(/databases/$(database)/documents/artworks/$(data.artworkId)).data.prix_cad == data.amountCad);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Public catalogue for validated ('available') artworks; owners can read/manage their own.
+    match /artworks/{artworkId} {
+      allow read: if resource.data.status == 'available' ||
+                     (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
+
+      allow create: if isAuthenticated() &&
+                       uidUnchanged('ownerUid') &&
+                       isValidArtwork(request.resource.data) &&
+                       isValidArtworkCreateStatus(request.resource.data);
+
+      allow update: if isOwner(resource.data.ownerUid) &&
+                       uidNotModified('ownerUid') &&
+                       areImmutableFieldsUnchanged(['ownerUid', 'createdAt']) &&
+                       isValidArtwork(request.resource.data) &&
+                       isValidArtworkUpdateStatus();
+
+      allow delete: if isOwner(resource.data.ownerUid);
+    }
+
+    // Private B2B estate/insurance dossiers, strictly scoped to ownerUid.
+    match /b2bDossiers/{dossierId} {
+      allow read: if isOwner(resource.data.ownerUid);
+
+      allow create: if isAuthenticated() &&
+                       uidUnchanged('ownerUid') &&
+                       isValidB2BDossier(request.resource.data);
+
+      allow update: if isOwner(resource.data.ownerUid) &&
+                       uidNotModified('ownerUid') &&
+                       areImmutableFieldsUnchanged(['ownerUid']) &&
+                       isValidB2BDossier(request.resource.data);
+
+      allow delete: if isOwner(resource.data.ownerUid);
+    }
+
+    // Private escrow orders containing buyer PII; strictly scoped to buyerUid and immutable from client.
+    match /escrowOrders/{orderId} {
+      allow read: if isOwner(resource.data.buyerUid);
+
+      allow create: if isAuthenticated() &&
+                       uidUnchanged('buyerUid') &&
+                       isValidEscrowOrder(request.resource.data) &&
+                       isValidEscrowArtworkTarget(request.resource.data);
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Default deny for all other paths and subcollections.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
