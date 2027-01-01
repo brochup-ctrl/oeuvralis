@@ -48,7 +48,9 @@ export default function ArtworkAnalyzer({ lang, onAddToB2B, onPrefillSale }: Art
   const [backFile, setBackFile] = useState<File | null>(null);
   const [artistHint, setArtistHint] = useState<string>("");
 
-  // Frame evaluation controls (AI or Manual)
+  // Frame evaluation & dimensions in inches (AI or Manual)
+  const [artworkDimsIn, setArtworkDimsIn] = useState<string>("");
+  const [frameOuterDimsIn, setFrameOuterDimsIn] = useState<string>("");
   const [isFramed, setIsFramed] = useState<"auto" | "yes" | "no">("auto");
   const [frameCompId, setFrameCompId] = useState<string>("auto");
   const [customCompText, setCustomCompText] = useState<string>("");
@@ -258,6 +260,35 @@ export default function ArtworkAnalyzer({ lang, onAddToB2B, onPrefillSale }: Art
               placeholder={t.artistHintPlaceholder}
               className="min-h-[44px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 py-2 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)]"
             />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="space-y-1">
+              <label htmlFor={`${uid}-art-dims`} className="block text-xs font-semibold uppercase tracking-[0.08em] text-[var(--ink)]">
+                {lang === "fr" ? "Dim. œuvre (po)" : "Artwork dims (in)"}
+              </label>
+              <input
+                id={`${uid}-art-dims`}
+                type="text"
+                value={artworkDimsIn}
+                onChange={(e) => setArtworkDimsIn(e.target.value)}
+                placeholder="24 × 18 po"
+                className="min-h-[40px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-xs text-[var(--ink)]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor={`${uid}-outer-dims`} className="block text-xs font-semibold uppercase tracking-[0.08em] text-[var(--ink)]">
+                {lang === "fr" ? "Hors tout cadre (po)" : "Framed overall (in)"}
+              </label>
+              <input
+                id={`${uid}-outer-dims`}
+                type="text"
+                value={frameOuterDimsIn}
+                onChange={(e) => setFrameOuterDimsIn(e.target.value)}
+                placeholder="30 × 24 po"
+                className="min-h-[40px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-xs text-[var(--ink)]"
+              />
+            </div>
           </div>
 
           {/* Frame Presence & Composition Valuation (AI or Manual) */}
@@ -560,7 +591,8 @@ export default function ArtworkAnalyzer({ lang, onAddToB2B, onPrefillSale }: Art
                         artiste: result.artiste_detecte || "",
                         titre: result.titre || "",
                         medium: result.medium || "",
-                        dimensions: result.dimensions_estimees || "",
+                        dimensions: artworkDimsIn.trim() || result.dimensions_estimees || "",
+                        dimensionsHorsTout: frameOuterDimsIn.trim(),
                         prixCad: Math.max(100, midArtwork + midFrame),
                         indiceConfiance: result.indice_confiance || 85,
                         frameIncluded: Boolean(result.cadre?.present),

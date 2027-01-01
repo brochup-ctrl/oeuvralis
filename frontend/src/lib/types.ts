@@ -59,6 +59,7 @@ export interface ArtworkSaleDraft {
   titre: string;
   medium: string;
   dimensions: string;
+  dimensionsHorsTout?: string;
   prixCad: number;
   indiceConfiance: number;
   frameIncluded: boolean;

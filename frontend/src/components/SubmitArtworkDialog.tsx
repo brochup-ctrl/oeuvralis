@@ -46,6 +46,7 @@ export default function SubmitArtworkDialog({
   const [annee, setAnnee] = useState(String(new Date().getFullYear()));
   const [medium, setMedium] = useState("");
   const [dimensions, setDimensions] = useState("");
+  const [dimensionsHorsTout, setDimensionsHorsTout] = useState("");
   const [poidsEdition, setPoidsEdition] = useState("");
   const [frameOrBase, setFrameOrBase] = useState<"none" | "included">("none");
   const [frameComposition, setFrameComposition] = useState("");
@@ -75,6 +76,7 @@ export default function SubmitArtworkDialog({
         setTitre(initialDraft.titre || "");
         setMedium(initialDraft.medium || "");
         setDimensions(initialDraft.dimensions || "");
+        setDimensionsHorsTout(initialDraft.dimensionsHorsTout || "");
         setPrixCad(initialDraft.prixCad > 0 ? String(Math.round(initialDraft.prixCad)) : "");
         setIndiceConfiance(initialDraft.indiceConfiance || 85);
         setFrameOrBase(initialDraft.frameIncluded ? "included" : "none");
@@ -179,6 +181,11 @@ export default function SubmitArtworkDialog({
         .join(" · ")
         .slice(0, 160);
 
+      const baseDim = dimensions.trim() || (is3D ? "35 × 20 × 20 cm" : "76 × 61 cm");
+      const combinedDimensions = dimensionsHorsTout.trim()
+        ? `${baseDim} | ${isFr ? "Hors tout" : "Overall"}: ${dimensionsHorsTout.trim()}`
+        : baseDim;
+
       const payload: Record<string, unknown> = {
         ownerUid: currentUser.uid,
         titre: titre.trim().slice(0, 160),
@@ -186,7 +193,7 @@ export default function SubmitArtworkDialog({
         annee: (annee.trim() || String(new Date().getFullYear())).slice(0, 16),
         medium_fr: fullMedium,
         medium_en: fullMedium,
-        dimensions_cm: (dimensions.trim() || (is3D ? "35 × 20 × 20 cm" : "76 × 61 cm")).slice(0, 80),
+        dimensions_cm: combinedDimensions.slice(0, 80),
         prix_cad: priceNum,
         region_qc: (regionQc.trim() || "Québec, QC").slice(0, 120),
         provenance_fr: (provenance.trim() || "Collection particulière — Vendeur vérifié").slice(0, 240),
@@ -415,21 +422,42 @@ export default function SubmitArtworkDialog({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <label htmlFor={`${uid}-dims`} className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink-secondary)]">
-                  {is3D ? (isFr ? "Dimensions (H × L × P)" : "Dimensions (H × W × D)") : isFr ? "Dimensions" : "Dimensions"}
+                  {is3D
+                    ? isFr ? "Dimensions de l'œuvre (H × L × P en po)" : "Artwork dimensions (H × W × D in)"
+                    : isFr ? "Dimensions de l'œuvre (en po)" : "Artwork dimensions (in)"}
                 </label>
                 <input
                   id={`${uid}-dims`}
                   type="text"
-                  maxLength={80}
+                  maxLength={40}
                   value={dimensions}
                   onChange={(e) => setDimensions(e.target.value)}
-                  placeholder={is3D ? "42 × 24 × 18 cm" : "91 × 66 cm"}
+                  placeholder={is3D ? "16 × 10 × 8 po" : "24 × 18 po"}
                   className="min-h-[44px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
                 />
               </div>
+              <div className="space-y-1.5">
+                <label htmlFor={`${uid}-dims-outer`} className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink-secondary)]">
+                  {is3D
+                    ? isFr ? "Dimensions hors tout avec socle (po)" : "Overall dimensions with plinth (in)"
+                    : isFr ? "Dimensions hors tout du cadre (po)" : "Overall framed dimensions (in)"}
+                </label>
+                <input
+                  id={`${uid}-dims-outer`}
+                  type="text"
+                  maxLength={40}
+                  value={dimensionsHorsTout}
+                  onChange={(e) => setDimensionsHorsTout(e.target.value)}
+                  placeholder={is3D ? "20 × 12 × 10 po" : "30 × 24 po"}
+                  className="min-h-[44px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <label htmlFor={`${uid}-wt`} className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink-secondary)]">
                   {is3D ? (isFr ? "Poids / Tirage (ex. 8 kg, 3/8)" : "Weight / Edition") : isFr ? "Tirage / Édition" : "Edition"}

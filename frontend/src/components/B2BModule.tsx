@@ -40,6 +40,7 @@ export default function B2BModule({
   const [newTitle, setNewTitle] = useState("");
   const [newMedium, setNewMedium] = useState("");
   const [newDims, setNewDims] = useState("");
+  const [newOuterDims, setNewOuterDims] = useState("");
   const [newMin, setNewMin] = useState("");
   const [newMax, setNewMax] = useState("");
 
@@ -71,13 +72,17 @@ export default function B2BModule({
     if (!newArtist.trim() || !newTitle.trim()) return;
     const minVal = Math.max(0, Number(newMin) || 0);
     const maxVal = Math.max(minVal, Number(newMax) || minVal);
+    const baseD = newDims.trim() || (lang === "fr" ? "À mesurer" : "To be measured");
+    const fullDims = newOuterDims.trim()
+      ? `${baseD} | ${lang === "fr" ? "Hors tout" : "Overall"}: ${newOuterDims.trim()}`
+      : baseD;
     onAddItem({
       id: `lot-${Date.now()}`,
       reference: `LOT-${String(items.length + 1).padStart(3, "0")}`,
       artiste: newArtist.trim(),
       titre: newTitle.trim(),
       medium: newMedium.trim() || (lang === "fr" ? "Huile sur toile" : "Oil on canvas"),
-      dimensions: newDims.trim() || (lang === "fr" ? "À mesurer" : "To be measured"),
+      dimensions: fullDims,
       etat_physique: lang === "fr" ? "À inspecter" : "Pending inspection",
       indice_confiance: 85,
       estimation_min_cad: minVal,
@@ -88,6 +93,7 @@ export default function B2BModule({
     setNewTitle("");
     setNewMedium("");
     setNewDims("");
+    setNewOuterDims("");
     setNewMin("");
     setNewMax("");
   };
@@ -440,9 +446,9 @@ export default function B2BModule({
       {/* Quick Add Lot Form */}
       <form
         onSubmit={handleAddLot}
-        className="grid grid-cols-1 gap-3 border border-[var(--border)] bg-[var(--surface)] p-6 sm:grid-cols-2 lg:grid-cols-7"
+        className="grid grid-cols-1 gap-3 border border-[var(--border)] bg-[var(--surface)] p-6 sm:grid-cols-2 lg:grid-cols-8"
       >
-        <div className="sm:col-span-2 lg:col-span-7">
+        <div className="sm:col-span-2 lg:col-span-8">
           <h3 className="gallery-eyebrow">{t.addItemHeading}</h3>
         </div>
         <input
@@ -475,8 +481,16 @@ export default function B2BModule({
           type="text"
           value={newDims}
           onChange={(e) => setNewDims(e.target.value)}
-          placeholder="76 × 61 cm"
-          aria-label={lang === "fr" ? "Dimensions" : "Dimensions"}
+          placeholder={lang === "fr" ? "Œuvre (24 × 18 po)" : "Work (24 × 18 in)"}
+          aria-label={lang === "fr" ? "Dimensions œuvre (po)" : "Artwork dimensions (in)"}
+          className="min-h-[44px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
+        />
+        <input
+          type="text"
+          value={newOuterDims}
+          onChange={(e) => setNewOuterDims(e.target.value)}
+          placeholder={lang === "fr" ? "Hors tout (30 × 24 po)" : "Framed (30 × 24 in)"}
+          aria-label={lang === "fr" ? "Dimensions hors tout du cadre (po)" : "Overall framed dimensions (in)"}
           className="min-h-[44px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
         />
         <input
