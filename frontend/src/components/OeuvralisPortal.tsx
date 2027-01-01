@@ -201,13 +201,18 @@ export default function OeuvralisPortal() {
 
   useEffect(() => {
     const unsubAuth = onAuthStateChanged(auth, (u) => setUser(u));
-    const q = fsQuery(collection(db, "artworks"), where("status", "==", "available"));
+    const q = fsQuery(collection(db, "artworks"), where("status", "in", ["available", "sold"]));
     const unsubArt = onSnapshot(
       q,
       (snap) => {
         const remote = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Artwork, "id">) }));
         if (remote.length > 0) {
-          remote.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+          remote.sort((a, b) => {
+            const aSold = a.status === "sold" ? 1 : 0;
+            const bSold = b.status === "sold" ? 1 : 0;
+            if (aSold !== bSold) return aSold - bSold;
+            return (b.createdAt || "").localeCompare(a.createdAt || "");
+          });
           setArtworks(remote);
           setSelectedArtwork((prev) => (remote.some((r) => r.id === prev.id) ? prev : remote[0]));
         } else {
@@ -709,14 +714,21 @@ export default function OeuvralisPortal() {
                               )}
                             </div>
 
-                            <button
-                              type="button"
-                              onClick={() => setEscrowArtwork(art)}
-                              className="inline-flex min-h-[38px] items-center gap-1.5 border border-[var(--ink)] bg-transparent px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink)] transition hover:bg-[var(--ink)] hover:text-[var(--bg)]"
-                            >
-                              <Lock className="h-3 w-3" aria-hidden="true" />
-                              {lang === "fr" ? "Acquérir" : "Acquire"}
-                            </button>
+                            {art.status === "sold" ? (
+                              <span className="inline-flex min-h-[38px] items-center gap-1.5 border border-red-600/40 bg-red-600/10 px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-red-700">
+                                <span className="h-2 w-2 rounded-full bg-red-600" aria-hidden="true" />
+                                {lang === "fr" ? "Vendue" : "Sold"}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setEscrowArtwork(art)}
+                                className="inline-flex min-h-[38px] items-center gap-1.5 border border-[var(--ink)] bg-transparent px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink)] transition hover:bg-[var(--ink)] hover:text-[var(--bg)]"
+                              >
+                                <Lock className="h-3 w-3" aria-hidden="true" />
+                                {lang === "fr" ? "Acquérir" : "Acquire"}
+                              </button>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -888,6 +900,40 @@ export default function OeuvralisPortal() {
                       {lang === "fr" ? quickViewArtwork.provenance_fr : quickViewArtwork.provenance_en}
                     </dd>
                   </div>
+                  {quickViewArtwork.artist_status && (
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-[var(--ink-muted)]">{lang === "fr" ? "Artiste" : "Artist Status"}</dt>
+                      <dd className="text-right font-medium text-[var(--ink)]">
+                        {quickViewArtwork.artist_status}
+                      </dd>
+                    </div>
+                  )}
+                  {quickViewArtwork.artist_catalog_ref && (
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-[var(--ink-muted)]">
+                        {lang === "fr" ? "Répertoire canadien" : "Canadian Directory"}
+                      </dt>
+                      <dd className="text-right font-medium text-[var(--ink)]">
+                        {quickViewArtwork.artist_catalog_ref}
+                      </dd>
+                    </div>
+                  )}
+                  {quickViewArtwork.artist_website && (
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-[var(--ink-muted)]">{lang === "fr" ? "Site / Référence" : "Website"}</dt>
+                      <dd className="text-right">
+                        <a
+                          href={quickViewArtwork.artist_website}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-semibold text-[var(--accent)] hover:underline"
+                        >
+                          {lang === "fr" ? "Consulter la fiche artiste" : "View Artist Profile"}
+                          <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                        </a>
+                      </dd>
+                    </div>
+                  )}
                   <div className="flex justify-between gap-4">
                     <dt className="text-[var(--ink-muted)]">{t.catalogue.confidence}</dt>
                     <dd className="tabular-nums font-semibold text-[var(--accent)]">
@@ -915,19 +961,26 @@ export default function OeuvralisPortal() {
                   <Frame className="h-4 w-4" aria-hidden="true" />
                   {t.catalogue.tryOnWall}
                 </button>
-                <button
-                  type="button"
-                  autoFocus
-                  onClick={() => {
-                    const art = quickViewArtwork;
-                    setQuickViewArtwork(null);
-                    setEscrowArtwork(art);
-                  }}
-                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 bg-[var(--ink)] px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--bg)] transition hover:bg-[var(--accent)] hover:text-white"
-                >
-                  <Lock className="h-4 w-4" aria-hidden="true" />
-                  {t.catalogue.buyEscrow}
-                </button>
+                {quickViewArtwork.status === "sold" ? (
+                  <div className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 border border-red-600/40 bg-red-600/10 px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-red-700">
+                    <span className="h-2 w-2 rounded-full bg-red-600" aria-hidden="true" />
+                    {lang === "fr" ? "Œuvre vendue" : "Artwork Sold"}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    autoFocus
+                    onClick={() => {
+                      const art = quickViewArtwork;
+                      setQuickViewArtwork(null);
+                      setEscrowArtwork(art);
+                    }}
+                    className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 bg-[var(--ink)] px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--bg)] transition hover:bg-[var(--accent)] hover:text-white"
+                  >
+                    <Lock className="h-4 w-4" aria-hidden="true" />
+                    {t.catalogue.buyEscrow}
+                  </button>
+                )}
               </div>
             </div>
           </div>

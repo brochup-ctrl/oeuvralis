@@ -21,6 +21,9 @@ export interface Artwork {
   image_url?: string | null;
   framed_image_url?: string | null;
   has_original_frame?: boolean;
+  artist_status?: string;
+  artist_website?: string;
+  artist_catalog_ref?: string;
   source_b2b?: boolean;
   status?: string;
   sellerEmail?: string;

@@ -11,26 +11,31 @@ rules_version = '2';
 // Workflow & Access:
 //   - Mandatory seller moderation: non-admin authenticated users may only create
 //     artworks with status == 'pending_review' and validation_humaine_requise == true.
-//   - Public catalogue read: anyone can read artworks with status == 'available';
-//     owners can read their own artworks; verified B2B admin (isB2BAdmin()) can
-//     read all artworks (including the pending_review moderation queue).
+//   - Public catalogue read: anyone can read artworks with status in ['available', 'sold']
+//     (sold artworks displayed as social proof with zero seller PII); owners can read
+//     their own artworks; verified B2B admin (isB2BAdmin()) can read all artworks
+//     (including the pending_review moderation queue).
 //   - Admin moderation: isB2BAdmin() can create with 'pending_review' or 'available'
-//     (B2B direct publication), can set source_b2b == true, and can update artworks
-//     in ['available', 'pending_review', 'archived'] (e.g. approve pending_review ->
-//     available with validation_humaine_requise == false even if prix_cad >= 2500 or
-//     indice_confiance < 70, or reject pending_review -> archived) without modifying
-//     ownerUid/createdAt or touching/setting 'reserved'/'sold'.
+//     (B2B direct publication), can set source_b2b == true, and can update or delete
+//     artworks among ['available', 'pending_review', 'sold', 'archived'] (e.g. approve
+//     pending_review -> available with validation_humaine_requise == false even if
+//     prix_cad >= 2500 or indice_confiance < 70, mark as 'sold', or reject
+//     pending_review -> archived) without modifying ownerUid/createdAt or touching/setting
+//     'reserved'.
 //   - Owner management: non-admin owners may never keep or set status == 'available'
 //     on update (from 'available' they may only archive without modifying other fields
 //     or re-submit to 'pending_review' with validation_humaine_requise == true), may
 //     never transition out of 'archived', cannot mutate ownerUid, createdAt, or
-//     source_b2b, and cannot set/touch 'reserved'/'sold'.
+//     source_b2b, and cannot set/touch/delete 'reserved' or 'sold'.
 // Fields:
 //   - ownerUid: string (required, immutable, 1..128 chars) - Creator UID
-//   - sellerEmail: string (optional, empty or valid email 3..160 chars; non-admin must have email_verified == true and match auth token email if non-empty; must be absent or empty when status == 'available' to prevent PII exposure) - Submitter email for admin review
-//   - sellerName: string (optional, 0..120 chars; must be absent or empty when status == 'available' to prevent PII exposure) - Submitter display name
+//   - sellerEmail: string (optional, empty or valid email 3..160 chars; non-admin must have email_verified == true and match auth token email if non-empty; must be absent or empty when status in ['available', 'sold'] to prevent PII exposure) - Submitter email for admin review
+//   - sellerName: string (optional, 0..120 chars; must be absent or empty when status in ['available', 'sold'] to prevent PII exposure) - Submitter display name
 //   - titre: string (required, 1..160 chars) - Artwork title
 //   - artiste: string (required, 1..120 chars) - Artist name
+//   - artist_status: string (optional, 0..80 chars) - Artist life/career status (e.g. "Vivant(e)", "Décédé(e) (1925–2016)")
+//   - artist_website: string (optional, 0..240 chars; if non-empty, must match '^https?://.+') - Artist official website or gallery URL
+//   - artist_catalog_ref: string (optional, 0..320 chars) - Canadian art directory / album references (e.g. Guide Vallée, CHIN/RCIP, Colin MacDonald, MNBAQ)
 //   - annee: string (optional, 0..16 chars) - Creation year
 //   - medium_fr: string (required, 1..160 chars) - Medium (FR)
 //   - medium_en: string (optional, 0..160 chars) - Medium (EN)
@@ -163,6 +168,9 @@ service cloud.firestore {
                'sellerName',
                'titre',
                'artiste',
+               'artist_status',
+               'artist_website',
+               'artist_catalog_ref',
                'annee',
                'medium_fr',
                'medium_en',
@@ -205,11 +213,18 @@ service cloud.firestore {
                    'email' in request.auth.token &&
                    data.sellerEmail == request.auth.token.email)))))) &&
              isValidOptionalString(data, 'sellerName', 0, 120) &&
-             (data.status != 'available' ||
+             (!(data.status in ['available', 'sold']) ||
               ((!('sellerEmail' in data) || data.sellerEmail == '') &&
                (!('sellerName' in data) || data.sellerName == ''))) &&
              validStringLength(data.titre, 1, 160) &&
              validStringLength(data.artiste, 1, 120) &&
+             isValidOptionalString(data, 'artist_status', 0, 80) &&
+             (!('artist_website' in data) ||
+              (data.artist_website is string &&
+               data.artist_website.size() <= 240 &&
+               (data.artist_website.size() == 0 ||
+                data.artist_website.matches('^https?://.+')))) &&
+             isValidOptionalString(data, 'artist_catalog_ref', 0, 320) &&
              isValidOptionalString(data, 'annee', 0, 16) &&
              validStringLength(data.medium_fr, 1, 160) &&
              isValidOptionalString(data, 'medium_en', 0, 160) &&
@@ -225,6 +240,7 @@ service cloud.firestore {
              data.indice_confiance <= 100 &&
              data.validation_humaine_requise is bool &&
              (isB2BAdmin() ||
+              data.status == 'archived' ||
               !(data.prix_cad >= 2500 || data.indice_confiance < 70) ||
               data.validation_humaine_requise == true) &&
              data.status is string &&
@@ -255,8 +271,8 @@ service cloud.firestore {
     }
 
     function isValidAdminArtworkUpdateStatus() {
-      return resource.data.status in ['available', 'pending_review', 'archived'] &&
-             request.resource.data.status in ['available', 'pending_review', 'archived'];
+      return resource.data.status in ['available', 'pending_review', 'sold', 'archived'] &&
+             request.resource.data.status in ['available', 'pending_review', 'sold', 'archived'];
     }
 
     function isValidArtworkUpdateStatus() {
@@ -376,10 +392,11 @@ service cloud.firestore {
     // Collection Rules
     // ===============================================================
 
-    // Public catalogue for validated ('available') artworks; owners can read/manage their own;
-    // verified B2B admin can read and moderate the pending_review queue.
+    // Public catalogue for validated ('available') and social-proof ('sold') artworks
+    // (both strictly stripped of seller PII); owners can read/manage their own;
+    // verified B2B admin can read, moderate, and mark artworks as 'sold'.
     match /artworks/{artworkId} {
-      allow read: if resource.data.status == 'available' ||
+      allow read: if resource.data.status in ['available', 'sold'] ||
                      (isAuthenticated() && resource.data.ownerUid == request.auth.uid) ||
                      isB2BAdmin();
 
@@ -399,8 +416,10 @@ service cloud.firestore {
                           isValidArtworkUpdateStatus())
                        );
 
-      allow delete: if (isOwner(resource.data.ownerUid) || isB2BAdmin()) &&
-                       resource.data.status in ['available', 'pending_review', 'archived'];
+      allow delete: if (isOwner(resource.data.ownerUid) &&
+                        resource.data.status in ['available', 'pending_review', 'archived']) ||
+                       (isB2BAdmin() &&
+                        resource.data.status in ['available', 'pending_review', 'sold', 'archived']);
     }
 
     // Private B2B estate/insurance dossiers, strictly scoped to verified B2B admin and ownerUid.

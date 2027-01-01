@@ -3,6 +3,7 @@
 import React, { useEffect, useId, useState } from "react";
 import { User } from "firebase/auth";
 import {
+  addDoc,
   collection,
   deleteField,
   doc,
@@ -12,6 +13,7 @@ import {
   where,
 } from "firebase/firestore";
 import {
+  BadgeCheck,
   Check,
   Clock,
   Crop,
@@ -24,11 +26,13 @@ import {
   Lock,
   LogIn,
   Mail,
+  PlusCircle,
   RotateCw,
   ScanSearch,
   ShieldAlert,
   Sliders,
   Sparkles,
+  Tag,
   Upload,
   Wand2,
   XCircle,
@@ -51,9 +55,22 @@ interface AdminModuleProps {
   user: User | null;
 }
 
+interface ArtistCandidate {
+  full_name: string;
+  match_likelihood: string;
+  life_status: string;
+  region: string;
+  style_summary: string;
+  website: string;
+  canadian_directories: string;
+  estimated_cad_range: string;
+}
+
 interface ArtistResearchResult {
   artist: string;
+  signature_read?: string;
   model: string;
+  candidates?: ArtistCandidate[];
   report: string;
   sources: Array<{ title: string; uri: string }>;
 }
@@ -62,6 +79,18 @@ async function dataUrlToFile(dataUrl: string, filename: string): Promise<File> {
   const res = await fetch(dataUrl);
   const blob = await res.blob();
   return new File([blob], filename, { type: "image/jpeg" });
+}
+
+async function uploadImageToGcs(dataUrlOrUrl: string, filename: string): Promise<string> {
+  const file = await dataUrlToFile(dataUrlOrUrl, filename);
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch("/api/upload-artwork-photo", { method: "POST", body: form });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.image_url) {
+    throw new Error(data.detail || "Échec du téléversement Cloud Storage.");
+  }
+  return String(data.image_url);
 }
 
 export default function AdminModule({ lang, user }: AdminModuleProps) {
@@ -78,16 +107,33 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
   const [externalAuthUrl, setExternalAuthUrl] = useState<string | null>(null);
 
   // Firestore queues
-  const [queueFilter, setQueueFilter] = useState<"pending_review" | "available">("pending_review");
+  const [queueFilter, setQueueFilter] = useState<"pending_review" | "available" | "sold">("pending_review");
   const [pendingArtworks, setPendingArtworks] = useState<Artwork[]>([]);
   const [liveArtworks, setLiveArtworks] = useState<Artwork[]>([]);
+  const [soldArtworks, setSoldArtworks] = useState<Artwork[]>([]);
   const [selectedArtworkId, setSelectedArtworkId] = useState<string | null>(null);
+  const [creatingNew, setCreatingNew] = useState<boolean>(false);
 
-  // Editable moderation fields
+  // Full editable artwork fields (used for both "Create New" and editing any existing artwork)
+  const [editArtist, setEditArtist] = useState<string>("");
+  const [editArtistStatus, setEditArtistStatus] = useState<string>("");
+  const [editArtistWebsite, setEditArtistWebsite] = useState<string>("");
+  const [editArtistCatalogRef, setEditArtistCatalogRef] = useState<string>("");
+  const [editTitle, setEditTitle] = useState<string>("");
+  const [editYear, setEditYear] = useState<string>(String(new Date().getFullYear()));
+  const [editCategory, setEditCategory] = useState<string>("contemporain");
+  const [editMedium, setEditMedium] = useState<string>("");
+  const [editDims, setEditDims] = useState<string>("");
+  const [editRegion, setEditRegion] = useState<string>("Québec, QC");
+  const [editProvenance, setEditProvenance] = useState<string>("Collection familiale vérifiée");
   const [editPrice, setEditPrice] = useState<string>("");
-  const [editConfidence, setEditConfidence] = useState<string>("85");
+  const [editConfidence, setEditConfidence] = useState<string>("90");
   const [editHasFrame, setEditHasFrame] = useState<boolean>(true);
   const [moderating, setModerating] = useState(false);
+
+  // Staged dual photos for "Create New" mode (Toile seule + Cadre d'origine)
+  const [stagedCanvasDataUrl, setStagedCanvasDataUrl] = useState<string | null>(null);
+  const [stagedFramedDataUrl, setStagedFramedDataUrl] = useState<string | null>(null);
 
   // Photo Studio (Nano Banana 3 + Sharp)
   const [localUploadFile, setLocalUploadFile] = useState<File | null>(null);
@@ -107,10 +153,6 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
   const [autoLevel, setAutoLevel] = useState<boolean>(false);
 
   // Valuation & Artist Research Suite
-  const [researchArtist, setResearchArtist] = useState<string>("");
-  const [researchTitle, setResearchTitle] = useState<string>("");
-  const [researchMedium, setResearchMedium] = useState<string>("");
-  const [researchDims, setResearchDims] = useState<string>("");
   const [visionLoading, setVisionLoading] = useState(false);
   const [visionResult, setVisionResult] = useState<AnalysisResult | null>(null);
   const [researchLoading, setResearchLoading] = useState(false);
@@ -119,56 +161,101 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
   const [statusMsg, setStatusMsg] = useState<string>("");
   const [errorMsg, setErrorMsg] = useState<string>("");
 
-  // Subscribe to pending_review and available artworks when authorized
+  // Subscribe to pending_review, available, and sold artworks when authorized
   useEffect(() => {
     if (!isAuthorized) {
       setPendingArtworks([]);
       setLiveArtworks([]);
+      setSoldArtworks([]);
       return;
     }
 
-    const qPending = query(collection(db, "artworks"), where("status", "==", "pending_review"));
+    const sortByDate = (list: Artwork[]) =>
+      list.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+
     const unsubPending = onSnapshot(
-      qPending,
-      (snap) => {
-        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Artwork, "id">) }));
-        list.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
-        setPendingArtworks(list);
-      },
+      query(collection(db, "artworks"), where("status", "==", "pending_review")),
+      (snap) => setPendingArtworks(sortByDate(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Artwork, "id">) })))),
       (err) => handleFirestoreError(err, OperationType.LIST, "artworks")
     );
 
-    const qLive = query(collection(db, "artworks"), where("status", "==", "available"));
     const unsubLive = onSnapshot(
-      qLive,
-      (snap) => {
-        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Artwork, "id">) }));
-        list.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
-        setLiveArtworks(list);
-      },
+      query(collection(db, "artworks"), where("status", "==", "available")),
+      (snap) => setLiveArtworks(sortByDate(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Artwork, "id">) })))),
+      (err) => handleFirestoreError(err, OperationType.LIST, "artworks")
+    );
+
+    const unsubSold = onSnapshot(
+      query(collection(db, "artworks"), where("status", "==", "sold")),
+      (snap) => setSoldArtworks(sortByDate(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Artwork, "id">) })))),
       (err) => handleFirestoreError(err, OperationType.LIST, "artworks")
     );
 
     return () => {
       unsubPending();
       unsubLive();
+      unsubSold();
     };
   }, [isAuthorized]);
 
-  const activeList = queueFilter === "pending_review" ? pendingArtworks : liveArtworks;
-  const selectedArtwork =
-    [...pendingArtworks, ...liveArtworks].find((a) => a.id === selectedArtworkId) || null;
+  const activeList =
+    queueFilter === "pending_review"
+      ? pendingArtworks
+      : queueFilter === "available"
+        ? liveArtworks
+        : soldArtworks;
 
-  // Sync studio inputs whenever user picks an artwork from the queue
+  const selectedArtwork =
+    !creatingNew
+      ? [...pendingArtworks, ...liveArtworks, ...soldArtworks].find((a) => a.id === selectedArtworkId) || null
+      : null;
+
+  const startCreateNewMode = () => {
+    setCreatingNew(true);
+    setSelectedArtworkId(null);
+    setEditArtist("");
+    setEditArtistStatus("");
+    setEditArtistWebsite("");
+    setEditArtistCatalogRef("");
+    setEditTitle("");
+    setEditYear(String(new Date().getFullYear()));
+    setEditCategory("contemporain");
+    setEditMedium("");
+    setEditDims("");
+    setEditRegion("Québec, QC");
+    setEditProvenance("Collection familiale vérifiée");
+    setEditPrice("");
+    setEditConfidence("90");
+    setEditHasFrame(true);
+    setStagedCanvasDataUrl(null);
+    setStagedFramedDataUrl(null);
+    setVisionResult(null);
+    setResearchResult(null);
+    setErrorMsg("");
+    setStatusMsg(
+      isFr
+        ? "Mode « Nouvelle œuvre » actif : chargez votre photo, optimisez la toile seule + le cadre d'origine avec Nano Banana 3, puis publiez en 1 clic."
+        : "New Artwork mode active: upload a photo, optimize canvas & framed views with Nano Banana 3, then publish in 1 click."
+    );
+  };
+
+  // Sync studio inputs whenever user picks an existing artwork from the queue
   useEffect(() => {
     if (!selectedArtwork) return;
+    setEditArtist(selectedArtwork.artiste || "");
+    setEditArtistStatus(selectedArtwork.artist_status || "");
+    setEditArtistWebsite(selectedArtwork.artist_website || "");
+    setEditArtistCatalogRef(selectedArtwork.artist_catalog_ref || "");
+    setEditTitle(selectedArtwork.titre || "");
+    setEditYear(selectedArtwork.annee || String(new Date().getFullYear()));
+    setEditCategory(selectedArtwork.categorie || "contemporain");
+    setEditMedium(selectedArtwork.medium_fr || "");
+    setEditDims(selectedArtwork.dimensions_cm || "");
+    setEditRegion(selectedArtwork.region_qc || "Québec, QC");
+    setEditProvenance(selectedArtwork.provenance_fr || "");
     setEditPrice(String(selectedArtwork.prix_cad));
     setEditConfidence(String(selectedArtwork.indice_confiance));
     setEditHasFrame(Boolean(selectedArtwork.has_original_frame ?? Boolean(selectedArtwork.framed_image_url)));
-    setResearchArtist(selectedArtwork.artiste || "");
-    setResearchTitle(selectedArtwork.titre || "");
-    setResearchMedium(selectedArtwork.medium_fr || "");
-    setResearchDims(selectedArtwork.dimensions_cm || "");
     setLocalUploadFile(null);
     setSourcePreviewUrl(selectedArtwork.framed_image_url || selectedArtwork.image_url || getArtworkImageSrc(selectedArtwork));
     setResultDataUrl(null);
@@ -274,6 +361,7 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
     setLocalUploadFile(file);
     setSourcePreviewUrl(URL.createObjectURL(file));
     setResultDataUrl(null);
+    if (!selectedArtwork) setCreatingNew(true);
     setErrorMsg("");
     setStatusMsg(
       isFr
@@ -327,9 +415,8 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
         body: form,
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.detail || "Erreur d'optimisation photo");
-      }
+      if (!res.ok) throw new Error(data.detail || "Erreur d'optimisation photo");
+
       setResultDataUrl(data.data_url);
       setResultEngine(data.engine || "gemini-nano-banana-3");
       setStatusMsg(
@@ -352,62 +439,129 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
     setResultDataUrl(null);
     setStatusMsg(
       isFr
-        ? "Le résultat est maintenant votre image source — vous pouvez enchaîner un autre outil (ex. Extraire la toile seule ou Retouche fine)."
+        ? "Le résultat est maintenant votre image source — vous pouvez enchaîner un autre outil."
         : "Result promoted to source image — you can now chain another tool."
     );
   };
 
-  const handleSaveOptimizedToArtwork = async (target: "canvas" | "framed") => {
-    if (!selectedArtwork) {
-      setErrorMsg(
-        isFr
-          ? "Sélectionnez d'abord une œuvre dans la liste à gauche pour y enregistrer l'image."
-          : "Select an artwork from the left queue first to attach this image."
-      );
+  const handleAssignOptimizedImage = async (target: "canvas" | "framed") => {
+    const imgToUse = resultDataUrl || sourcePreviewUrl;
+    if (!imgToUse) return;
+
+    // Mode Création directe : on met en attente la photo (Toile seule et/ou Cadre d'origine)
+    if (creatingNew || !selectedArtwork) {
+      if (target === "canvas") {
+        setStagedCanvasDataUrl(imgToUse);
+        setStatusMsg("Photo « Toile seule » prête pour la publication de votre nouvelle œuvre !");
+      } else {
+        setStagedFramedDataUrl(imgToUse);
+        setEditHasFrame(true);
+        setStatusMsg("Photo « Avec cadre d'origine » prête pour la publication de votre nouvelle œuvre !");
+      }
       return;
     }
-    const imgToSave = resultDataUrl || sourcePreviewUrl;
-    if (!imgToSave) return;
 
+    // Mode Édition d'une œuvre existante : upload immédiat vers GCS + updateDoc Firestore
     setSavingTarget(target);
     setErrorMsg("");
     setStatusMsg("");
     try {
-      const file = imgToSave.startsWith("data:image/")
-        ? await dataUrlToFile(imgToSave, `${target}-${selectedArtwork.id}.jpg`)
-        : localUploadFile || (await dataUrlToFile(imgToSave, `${target}.jpg`));
-
-      const uploadForm = new FormData();
-      uploadForm.append("file", file);
-      const upRes = await fetch("/api/upload-artwork-photo", {
-        method: "POST",
-        body: uploadForm,
-      });
-      const upData = await upRes.json().catch(() => ({}));
-      if (!upRes.ok || !upData.image_url) {
-        throw new Error(upData.detail || "Échec du téléversement Cloud Storage.");
-      }
-
+      const uploadedUrl = await uploadImageToGcs(imgToUse, `${target}-${selectedArtwork.id}.jpg`);
       const updatePayload: Record<string, unknown> =
         target === "canvas"
-          ? { image_url: upData.image_url }
-          : { framed_image_url: upData.image_url, has_original_frame: true };
+          ? { image_url: uploadedUrl }
+          : { framed_image_url: uploadedUrl, has_original_frame: true };
 
       await updateDoc(doc(db, "artworks", selectedArtwork.id), updatePayload);
       if (target === "framed") setEditHasFrame(true);
       setStatusMsg(
         target === "canvas"
-          ? isFr
-            ? `Photo « Toile seule (catalogue) » enregistrée sur « ${selectedArtwork.titre} » !`
-            : `Canvas-only catalogue photo saved to "${selectedArtwork.titre}"!`
-          : isFr
-            ? `Photo « Avec cadre d'origine » enregistrée sur « ${selectedArtwork.titre} » (disponible pour les acheteurs et le simulateur 3D) !`
-            : `Original framed photo saved to "${selectedArtwork.titre}" (available to buyers & 3D simulator)!`
+          ? `Photo « Toile seule (catalogue) » enregistrée sur « ${selectedArtwork.titre} » !`
+          : `Photo « Avec cadre d'origine » enregistrée sur « ${selectedArtwork.titre} » !`
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Erreur sauvegarde image");
     } finally {
       setSavingTarget(null);
+    }
+  };
+
+  const handleCreateAndPublishNew = async () => {
+    if (!editArtist.trim() || !editTitle.trim()) {
+      setErrorMsg("Veuillez renseigner l'artiste et le titre avant de publier l'œuvre.");
+      return;
+    }
+    const priceNum = Number(editPrice);
+    if (!priceNum || priceNum <= 0 || priceNum > 10000000) {
+      setErrorMsg("Veuillez indiquer un prix valide en $ CA.");
+      return;
+    }
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      setErrorMsg("Session expirée. Veuillez vous reconnecter.");
+      return;
+    }
+
+    setModerating(true);
+    setErrorMsg("");
+    setStatusMsg("");
+    try {
+      let canvasUrl: string | null = null;
+      let framedUrl: string | null = null;
+
+      const canvasSource = stagedCanvasDataUrl || resultDataUrl || sourcePreviewUrl;
+      if (canvasSource) {
+        canvasUrl = await uploadImageToGcs(canvasSource, `canvas-${Date.now()}.jpg`);
+      }
+      if (stagedFramedDataUrl) {
+        framedUrl = await uploadImageToGcs(stagedFramedDataUrl, `framed-${Date.now()}.jpg`);
+      }
+
+      const safeConf = Math.max(0, Math.min(100, Math.round(Number(editConfidence) || 90)));
+      const payload: Record<string, unknown> = {
+        ownerUid: currentUser.uid,
+        titre: editTitle.trim().slice(0, 160),
+        artiste: editArtist.trim().slice(0, 120),
+        annee: (editYear.trim() || String(new Date().getFullYear())).slice(0, 16),
+        medium_fr: (editMedium.trim() || "Technique mixte").slice(0, 160),
+        medium_en: (editMedium.trim() || "Mixed media").slice(0, 160),
+        dimensions_cm: (editDims.trim() || "24 × 18 po").slice(0, 80),
+        prix_cad: priceNum,
+        region_qc: (editRegion.trim() || "Québec, QC").slice(0, 120),
+        provenance_fr: (editProvenance.trim() || "Collection familiale vérifiée").slice(0, 240),
+        provenance_en: (editProvenance.trim() || "Verified family collection").slice(0, 240),
+        indice_confiance: safeConf,
+        validation_humaine_requise: false,
+        status: "available",
+        categorie: editCategory,
+        image_key: editCategory === "sculpture" ? "boreal" : editCategory === "autre" ? "vieuxport" : "charlevoix",
+        has_original_frame: editHasFrame || Boolean(framedUrl),
+        source_b2b: false,
+        createdAt: new Date().toISOString(),
+      };
+      if (canvasUrl) payload.image_url = canvasUrl;
+      if (framedUrl) payload.framed_image_url = framedUrl;
+      if (editArtistStatus.trim()) payload.artist_status = editArtistStatus.trim().slice(0, 80);
+      if (editArtistWebsite.trim() && /^https?:\/\//i.test(editArtistWebsite.trim())) {
+        payload.artist_website = editArtistWebsite.trim().slice(0, 240);
+      }
+      if (editArtistCatalogRef.trim()) {
+        payload.artist_catalog_ref = editArtistCatalogRef.trim().slice(0, 320);
+      }
+
+      const docRef = await addDoc(collection(db, "artworks"), payload);
+      setCreatingNew(false);
+      setQueueFilter("available");
+      setSelectedArtworkId(docRef.id);
+      setStagedCanvasDataUrl(null);
+      setStagedFramedDataUrl(null);
+      setStatusMsg(
+        `« ${editTitle.trim()} » (${editArtist.trim()}) publiée en direct au catalogue public à ${formatCAD(priceNum, lang)} !`
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, "artworks");
+    } finally {
+      setModerating(false);
     }
   };
 
@@ -427,7 +581,7 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
       } else {
         throw new Error("Chargez ou sélectionnez une photo d'œuvre pour lancer l'analyse Vision.");
       }
-      form.append("artist_hint", researchArtist || selectedArtwork?.artiste || "");
+      form.append("artist_hint", editArtist || selectedArtwork?.artiste || "");
       form.append("lang", lang);
       form.append("is_framed", editHasFrame ? "yes" : "auto");
 
@@ -435,10 +589,15 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || "Erreur analyse Vision IA");
       setVisionResult(data);
-      if (!researchArtist && data.artiste_detecte) setResearchArtist(data.artiste_detecte);
-      if (!researchTitle && data.titre) setResearchTitle(data.titre);
-      if (!researchMedium && data.medium) setResearchMedium(data.medium);
-      if (!researchDims && data.dimensions_estimees) setResearchDims(data.dimensions_estimees);
+      if (!editArtist && data.artiste_detecte) setEditArtist(data.artiste_detecte);
+      if (!editTitle && data.titre) setEditTitle(data.titre);
+      if (!editMedium && data.medium) setEditMedium(data.medium);
+      if (!editDims && data.dimensions_estimees) setEditDims(data.dimensions_estimees);
+      if (!editPrice && data.fourchette_prix_cad) {
+        const mid = Math.round((data.fourchette_prix_cad.min + data.fourchette_prix_cad.max) / 2);
+        if (mid > 0) setEditPrice(String(mid));
+      }
+      if (data.indice_confiance) setEditConfidence(String(data.indice_confiance));
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Erreur analyse Vision");
     } finally {
@@ -447,26 +606,36 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
   };
 
   const handleRunArtistResearch = async () => {
-    if (!researchArtist.trim()) {
-      setErrorMsg("Indiquez le nom de l'artiste (ex. Nissan Engel) avant de lancer la recherche de cote.");
+    if (!editArtist.trim() && !sourcePreviewUrl && !localUploadFile) {
+      setErrorMsg("Indiquez un nom/signature (ex. Chabot) ou chargez une photo pour identifier l'artiste.");
       return;
     }
     setResearchLoading(true);
     setErrorMsg("");
     try {
       const idToken = await getToken();
+      const form = new FormData();
+      form.append("artist", editArtist.trim());
+      form.append("title", editTitle.trim());
+      form.append("medium", editMedium.trim());
+      form.append("dimensions", editDims.trim());
+
+      if (localUploadFile) {
+        form.append("image", localUploadFile);
+      } else if (resultDataUrl) {
+        form.append("image", await dataUrlToFile(resultDataUrl, "artwork.jpg"));
+      } else if (sourcePreviewUrl && sourcePreviewUrl.startsWith("/api/media/")) {
+        form.append("image_url", sourcePreviewUrl);
+      } else if (sourcePreviewUrl) {
+        const imgRes = await fetch(sourcePreviewUrl);
+        const blob = await imgRes.blob();
+        form.append("image", new File([blob], "artwork.jpg", { type: "image/jpeg" }));
+      }
+
       const res = await fetch("/api/admin/research-artist", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({
-          artist: researchArtist.trim(),
-          title: researchTitle.trim(),
-          medium: researchMedium.trim(),
-          dimensions: researchDims.trim(),
-        }),
+        headers: { Authorization: `Bearer ${idToken}` },
+        body: form,
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || "Erreur recherche de cote");
@@ -478,69 +647,67 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
     }
   };
 
-  const handleApproveAndPublish = async () => {
+  const handleApplyCandidate = (cand: ArtistCandidate) => {
+    if (cand.full_name) setEditArtist(cand.full_name);
+    if (cand.life_status) setEditArtistStatus(cand.life_status);
+    if (cand.website) setEditArtistWebsite(cand.website);
+    if (cand.canadian_directories) setEditArtistCatalogRef(cand.canadian_directories);
+    setStatusMsg(
+      `Artiste « ${cand.full_name} » et ses références canadiennes appliqués à la fiche !`
+    );
+  };
+
+  const buildUpdateFields = () => {
+    const out: Record<string, unknown> = {
+      artiste: editArtist.trim().slice(0, 120) || selectedArtwork?.artiste || "Artiste",
+      titre: editTitle.trim().slice(0, 160) || selectedArtwork?.titre || "Sans titre",
+      annee: editYear.trim().slice(0, 16) || selectedArtwork?.annee || "",
+      categorie: editCategory,
+      medium_fr: editMedium.trim().slice(0, 160) || selectedArtwork?.medium_fr || "Technique mixte",
+      medium_en: editMedium.trim().slice(0, 160) || selectedArtwork?.medium_en || "Mixed media",
+      dimensions_cm: editDims.trim().slice(0, 80) || selectedArtwork?.dimensions_cm || "24 × 18 po",
+      region_qc: editRegion.trim().slice(0, 120) || "Québec, QC",
+      provenance_fr: editProvenance.trim().slice(0, 240),
+      provenance_en: editProvenance.trim().slice(0, 240),
+      prix_cad: Math.max(1, Math.min(10000000, Number(editPrice) || selectedArtwork?.prix_cad || 1000)),
+      indice_confiance: Math.max(0, Math.min(100, Math.round(Number(editConfidence) || 85))),
+      has_original_frame: editHasFrame,
+      artist_status: editArtistStatus.trim().slice(0, 80),
+      artist_catalog_ref: editArtistCatalogRef.trim().slice(0, 320),
+    };
+    const cleanWeb = editArtistWebsite.trim();
+    out.artist_website = /^https?:\/\//i.test(cleanWeb) ? cleanWeb.slice(0, 240) : "";
+    return out;
+  };
+
+  const handleUpdateArtworkStatus = async (targetStatus: "available" | "sold" | "archived" | "keep") => {
     if (!selectedArtwork) return;
     setModerating(true);
     setErrorMsg("");
     setStatusMsg("");
     try {
-      const parsedPrice = Math.max(1, Math.min(10000000, Number(editPrice) || selectedArtwork.prix_cad));
-      const parsedConf = Math.max(0, Math.min(100, Math.round(Number(editConfidence) || selectedArtwork.indice_confiance)));
-      await updateDoc(doc(db, "artworks", selectedArtwork.id), {
-        status: "available",
-        validation_humaine_requise: false,
-        prix_cad: parsedPrice,
-        indice_confiance: parsedConf,
-        has_original_frame: editHasFrame,
-        sellerEmail: deleteField(),
-        sellerName: deleteField(),
-      });
-      setStatusMsg(
-        isFr
-          ? `« ${selectedArtwork.titre} » approuvée et publiée au catalogue public à ${formatCAD(parsedPrice, lang)} (coordonnées vendeur retirées conformément à la Loi 25).`
-          : `"${selectedArtwork.titre}" approved and published at ${formatCAD(parsedPrice, lang)}.`
-      );
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `artworks/${selectedArtwork.id}`);
-    } finally {
-      setModerating(false);
-    }
-  };
+      const fields: Record<string, unknown> = buildUpdateFields();
+      if (targetStatus !== "keep") {
+        fields.status = targetStatus;
+      }
+      const effectiveStatus = targetStatus === "keep" ? selectedArtwork.status : targetStatus;
+      if (effectiveStatus === "available" || effectiveStatus === "sold") {
+        fields.validation_humaine_requise = false;
+        fields.sellerEmail = deleteField();
+        fields.sellerName = deleteField();
+      }
+      await updateDoc(doc(db, "artworks", selectedArtwork.id), fields);
 
-  const handleSaveMetadataOnly = async () => {
-    if (!selectedArtwork) return;
-    setModerating(true);
-    setErrorMsg("");
-    try {
-      const parsedPrice = Math.max(1, Math.min(10000000, Number(editPrice) || selectedArtwork.prix_cad));
-      const parsedConf = Math.max(0, Math.min(100, Math.round(Number(editConfidence) || selectedArtwork.indice_confiance)));
-      await updateDoc(doc(db, "artworks", selectedArtwork.id), {
-        prix_cad: parsedPrice,
-        indice_confiance: parsedConf,
-        has_original_frame: editHasFrame,
-      });
-      setStatusMsg(
-        isFr
-          ? `Fiche « ${selectedArtwork.titre} » mise à jour (${formatCAD(parsedPrice, lang)}, cadre d'origine : ${editHasFrame ? "oui" : "non"}).`
-          : `Updated "${selectedArtwork.titre}".`
-      );
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `artworks/${selectedArtwork.id}`);
-    } finally {
-      setModerating(false);
-    }
-  };
-
-  const handleRejectArtwork = async () => {
-    if (!selectedArtwork) return;
-    setModerating(true);
-    setErrorMsg("");
-    try {
-      await updateDoc(doc(db, "artworks", selectedArtwork.id), { status: "archived" });
-      setStatusMsg(
-        isFr ? `« ${selectedArtwork.titre} » refusée et archivée.` : `"${selectedArtwork.titre}" archived.`
-      );
-      setSelectedArtworkId(null);
+      if (targetStatus === "available") {
+        setStatusMsg(`« ${fields.titre} » publiée au catalogue public à ${formatCAD(Number(fields.prix_cad), lang)}.`);
+      } else if (targetStatus === "sold") {
+        setStatusMsg(`« ${fields.titre} » marquée comme VENDUE (badge Vendue affiché au catalogue).`);
+      } else if (targetStatus === "archived") {
+        setStatusMsg(`« ${fields.titre} » archivée et retirée du catalogue.`);
+        setSelectedArtworkId(null);
+      } else {
+        setStatusMsg(`Fiche « ${fields.titre} » enregistrée avec succès.`);
+      }
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `artworks/${selectedArtwork.id}`);
     } finally {
@@ -561,20 +728,30 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
           </h2>
           <p className="mt-2 max-w-3xl text-sm text-[var(--ink-secondary)]">
             {isFr
-              ? "Validez les demandes de vendeurs, retirez les reflets de vitre avec Nano Banana 3, extrayez la toile seule sans cadre pour le catalogue, conservez la photo avec cadre d'origine et recherchez la cote réelle de l'artiste."
-              : "Review seller submissions, remove glass reflections with Nano Banana 3, extract clean frameless canvas photos, keep original framed views, and research real artist auction values."}
+              ? "Ajoutez vos 50+ œuvres familiales ou validez les demandes de vendeurs : retirez les reflets de vitre avec Nano Banana 3, enregistrez la toile seule + le cadre d'origine, recherchez la cote Web et publiez en 1 clic."
+              : "Add your 50+ family artworks or review seller submissions: remove glass glare with Nano Banana 3, save both canvas-only and original framed photos, research web auction values, and publish in 1 click."}
           </p>
         </div>
-        <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 border border-[var(--ink)] bg-[var(--ink)] px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--bg)] transition hover:bg-[var(--accent)] hover:border-[var(--accent)] hover:text-white">
-          <Upload className="h-4 w-4" aria-hidden="true" />
-          {isFr ? "Charger une photo locale" : "Load Local Photo"}
-          <input
-            type="file"
-            accept="image/*"
-            className="sr-only"
-            onChange={(e) => handleLocalFilePick(e.target.files?.[0] || null)}
-          />
-        </label>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={startCreateNewMode}
+            className="inline-flex min-h-[44px] items-center gap-2 bg-[var(--accent)] px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-white transition hover:opacity-90"
+          >
+            <PlusCircle className="h-4 w-4" aria-hidden="true" />
+            {isFr ? "+ Nouvelle œuvre" : "+ New Artwork"}
+          </button>
+          <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 border border-[var(--ink)] bg-[var(--ink)] px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--bg)] transition hover:bg-[var(--accent)] hover:border-[var(--accent)] hover:text-white">
+            <Upload className="h-4 w-4" aria-hidden="true" />
+            {isFr ? "Charger une photo locale" : "Load Local Photo"}
+            <input
+              type="file"
+              accept="image/*"
+              className="sr-only"
+              onChange={(e) => handleLocalFilePick(e.target.files?.[0] || null)}
+            />
+          </label>
+        </div>
       </div>
 
       {statusMsg && (
@@ -589,68 +766,77 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
       )}
 
       <div className="grid grid-cols-1 gap-8 xl:grid-cols-12">
-        {/* LEFT COLUMN: Seller Submissions & Live Catalogue Queue */}
+        {/* LEFT COLUMN: Queues + Full Editor / Create New Card */}
         <aside className="space-y-4 xl:col-span-4">
           <div className="border border-[var(--border-strong)] bg-[var(--surface)]">
-            <div className="grid grid-cols-2 border-b border-[var(--border)]">
+            <div className="grid grid-cols-3 border-b border-[var(--border)]">
               <button
                 type="button"
-                onClick={() => setQueueFilter("pending_review")}
-                className={`flex items-center justify-center gap-2 px-3 py-3 text-[11px] font-semibold uppercase tracking-[0.12em] transition ${
-                  queueFilter === "pending_review"
+                onClick={() => { setCreatingNew(false); setQueueFilter("pending_review"); }}
+                className={`flex items-center justify-center gap-1 px-2 py-3 text-[10px] font-semibold uppercase tracking-[0.1em] transition ${
+                  !creatingNew && queueFilter === "pending_review"
                     ? "bg-[var(--ink)] text-[var(--bg)]"
                     : "bg-[var(--surface-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink)]"
                 }`}
               >
-                <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                {isFr ? `Demandes (${pendingArtworks.length})` : `Pending (${pendingArtworks.length})`}
+                <Clock className="h-3 w-3" aria-hidden="true" />
+                Demandes ({pendingArtworks.length})
               </button>
               <button
                 type="button"
-                onClick={() => setQueueFilter("available")}
-                className={`flex items-center justify-center gap-2 px-3 py-3 text-[11px] font-semibold uppercase tracking-[0.12em] transition ${
-                  queueFilter === "available"
+                onClick={() => { setCreatingNew(false); setQueueFilter("available"); }}
+                className={`flex items-center justify-center gap-1 px-2 py-3 text-[10px] font-semibold uppercase tracking-[0.1em] transition ${
+                  !creatingNew && queueFilter === "available"
                     ? "bg-[var(--ink)] text-[var(--bg)]"
                     : "bg-[var(--surface-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink)]"
                 }`}
               >
-                <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-                {isFr ? `Publiées (${liveArtworks.length})` : `Live (${liveArtworks.length})`}
+                <Layers className="h-3 w-3" aria-hidden="true" />
+                Publiées ({liveArtworks.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => { setCreatingNew(false); setQueueFilter("sold"); }}
+                className={`flex items-center justify-center gap-1 px-2 py-3 text-[10px] font-semibold uppercase tracking-[0.1em] transition ${
+                  !creatingNew && queueFilter === "sold"
+                    ? "bg-[var(--ink)] text-[var(--bg)]"
+                    : "bg-[var(--surface-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink)]"
+                }`}
+              >
+                <BadgeCheck className="h-3 w-3" aria-hidden="true" />
+                Vendues ({soldArtworks.length})
               </button>
             </div>
 
             {activeList.length === 0 ? (
-              <p className="p-5 text-xs text-[var(--ink-muted)]">
+              <p className="p-4 text-xs text-[var(--ink-muted)]">
                 {queueFilter === "pending_review"
-                  ? isFr
-                    ? "Aucune demande de vendeur en attente. Vous pouvez aussi charger une photo locale ci-dessus pour tester Nano Banana 3 et la recherche de cote."
-                    : "No pending seller submissions. You can also load a local photo above to test Nano Banana 3."
-                  : isFr
+                  ? "Aucune demande de vendeur en attente. Cliquez sur « + Nouvelle œuvre » pour ajouter une œuvre de votre collection."
+                  : queueFilter === "available"
                     ? "Aucune œuvre publiée dans Firestore pour le moment."
-                    : "No live artworks in Firestore yet."}
+                    : "Aucune œuvre marquée vendue pour le moment."}
               </p>
             ) : (
-              <div className="max-h-[580px] divide-y divide-[var(--border)] overflow-y-auto">
+              <div className="max-h-[340px] divide-y divide-[var(--border)] overflow-y-auto">
                 {activeList.map((item) => {
-                  const isSel = item.id === selectedArtworkId;
+                  const isSel = !creatingNew && item.id === selectedArtworkId;
                   return (
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => setSelectedArtworkId(item.id)}
-                      className={`flex w-full items-start gap-3 p-4 text-left transition ${
+                      onClick={() => {
+                        setCreatingNew(false);
+                        setSelectedArtworkId(item.id);
+                      }}
+                      className={`flex w-full items-start gap-3 p-3.5 text-left transition ${
                         isSel
                           ? "bg-[var(--accent-soft)] border-l-2 border-l-[var(--accent)]"
                           : "hover:bg-[var(--surface-elevated)]"
                       }`}
                     >
-                      <div className="h-16 w-16 shrink-0 overflow-hidden border border-[var(--border)] bg-[var(--surface-subtle)]">
+                      <div className="h-14 w-14 shrink-0 overflow-hidden border border-[var(--border)] bg-[var(--surface-subtle)]">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={getArtworkImageSrc(item)}
-                          alt={item.titre}
-                          className="h-full w-full object-cover"
-                        />
+                        <img src={getArtworkImageSrc(item)} alt={item.titre} className="h-full w-full object-cover" />
                       </div>
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <p className="truncate text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--ink)]">
@@ -662,18 +848,6 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
                         <p className="tabular-nums text-xs font-semibold text-[var(--accent)]">
                           {formatCAD(item.prix_cad, lang)}
                         </p>
-                        <div className="flex flex-wrap gap-1 pt-1">
-                          {item.image_url && (
-                            <span className="bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-[var(--ink-muted)]">
-                              Toile
-                            </span>
-                          )}
-                          {item.framed_image_url && (
-                            <span className="bg-emerald-600/15 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-emerald-700">
-                              + Cadre d&apos;origine
-                            </span>
-                          )}
-                        </div>
                       </div>
                     </button>
                   );
@@ -682,21 +856,23 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
             )}
           </div>
 
-          {/* Selected Artwork Decision Card */}
-          {selectedArtwork && (
-            <div className="border border-[var(--border-strong)] bg-[var(--surface)] p-5 space-y-4">
-              <div className="flex items-start justify-between gap-2 border-b border-[var(--border)] pb-3">
-                <div>
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
-                    {selectedArtwork.status === "pending_review" ? "En attente de validation" : "Publiée au catalogue"}
-                  </p>
-                  <h3 className="font-serif-display text-lg italic text-[var(--ink)]">{selectedArtwork.titre}</h3>
-                  <p className="text-xs text-[var(--ink-secondary)]">{selectedArtwork.artiste} · {selectedArtwork.dimensions_cm}</p>
-                </div>
+          {/* FULL EDITOR / CREATE NEW ARTWORK CARD */}
+          {(creatingNew || selectedArtwork) && (
+            <div className="border border-[var(--border-strong)] bg-[var(--surface)] p-5 space-y-3.5">
+              <div className="border-b border-[var(--border)] pb-2.5">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
+                  {creatingNew
+                    ? "Nouvelle œuvre (Publication directe Admin)"
+                    : selectedArtwork?.status === "pending_review"
+                      ? "Demande vendeur — En attente"
+                      : selectedArtwork?.status === "sold"
+                        ? "Œuvre marquée VENDUE"
+                        : "Œuvre publiée — Édition complète"}
+                </p>
               </div>
 
-              {selectedArtwork.sellerEmail && (
-                <div className="space-y-2 border border-[var(--border)] bg-[var(--surface-subtle)] p-3 text-xs">
+              {selectedArtwork?.sellerEmail && (
+                <div className="space-y-1.5 border border-[var(--border)] bg-[var(--surface-subtle)] p-3 text-xs">
                   <p className="text-[var(--ink-secondary)]">
                     Vendeur : <strong>{selectedArtwork.sellerName || "Non précisé"}</strong>
                   </p>
@@ -714,34 +890,141 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label htmlFor={`${uid}-adm-price`} className="block text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--ink-muted)]">
-                    Prix validé ($ CA)
-                  </label>
+              {/* Staged Dual Photos preview in Create New mode */}
+              {creatingNew && (
+                <div className="grid grid-cols-2 gap-2 border border-[var(--border)] bg-[var(--surface-subtle)] p-2.5 text-[10px]">
+                  <div className="space-y-1">
+                    <p className="font-semibold uppercase text-[var(--ink-muted)]">Toile seule (catalogue)</p>
+                    <div className="flex h-16 items-center justify-center border border-[var(--border)] bg-[var(--surface)]">
+                      {stagedCanvasDataUrl ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img src={stagedCanvasDataUrl} alt="Toile prête" className="max-h-full max-w-full object-contain" />
+                      ) : (
+                        <span className="text-[var(--ink-muted)]">Auto / à assigner</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="font-semibold uppercase text-[var(--ink-muted)]">Avec cadre d&apos;origine</p>
+                    <div className="flex h-16 items-center justify-center border border-[var(--border)] bg-[var(--surface)]">
+                      {stagedFramedDataUrl ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img src={stagedFramedDataUrl} alt="Cadre prêt" className="max-h-full max-w-full object-contain" />
+                      ) : (
+                        <span className="text-[var(--ink-muted)]">Optionnel</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-2.5 text-xs">
+                <input
+                  type="text"
+                  value={editArtist}
+                  onChange={(e) => setEditArtist(e.target.value)}
+                  placeholder="Artiste (ex. Nissan Engel) *"
+                  className="min-h-[38px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
+                />
+                <input
+                  type="text"
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  placeholder="Titre de l'œuvre (ex. Baroque 60/150) *"
+                  className="min-h-[38px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={editCategory}
+                    onChange={(e) => setEditCategory(e.target.value)}
+                    className="min-h-[38px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2 text-[var(--ink)]"
+                  >
+                    <option value="paysage">Paysage</option>
+                    <option value="abstrait">Abstrait</option>
+                    <option value="contemporain">Contemporain</option>
+                    <option value="sculpture">Sculpture</option>
+                    <option value="patrimoine">Patrimoine</option>
+                    <option value="autre">Autre / Gravure</option>
+                  </select>
                   <input
-                    id={`${uid}-adm-price`}
-                    type="number"
-                    min={1}
-                    max={10000000}
-                    value={editPrice}
-                    onChange={(e) => setEditPrice(e.target.value)}
-                    className="tabular-nums min-h-[40px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-sm text-[var(--ink)]"
+                    type="text"
+                    value={editYear}
+                    onChange={(e) => setEditYear(e.target.value)}
+                    placeholder="Année"
+                    className="min-h-[38px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
                   />
                 </div>
-                <div className="space-y-1">
-                  <label htmlFor={`${uid}-adm-conf`} className="block text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--ink-muted)]">
-                    Confiance (%)
-                  </label>
-                  <input
-                    id={`${uid}-adm-conf`}
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={editConfidence}
-                    onChange={(e) => setEditConfidence(e.target.value)}
-                    className="tabular-nums min-h-[40px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-sm text-[var(--ink)]"
-                  />
+                <input
+                  type="text"
+                  value={editMedium}
+                  onChange={(e) => setEditMedium(e.target.value)}
+                  placeholder="Médium (ex. Gravure / technique mixte 60/150)"
+                  className="min-h-[38px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
+                />
+                <input
+                  type="text"
+                  value={editDims}
+                  onChange={(e) => setEditDims(e.target.value)}
+                  placeholder="Dimensions (ex. 21 × 27 po | Hors tout: 29 × 35 po)"
+                  className="min-h-[38px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
+                />
+                <input
+                  type="text"
+                  value={editProvenance}
+                  onChange={(e) => setEditProvenance(e.target.value)}
+                  placeholder="Provenance"
+                  className="min-h-[38px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
+                />
+                <input
+                  type="text"
+                  value={editArtistStatus}
+                  onChange={(e) => setEditArtistStatus(e.target.value)}
+                  placeholder="Statut artiste (ex. Vivante, Décédée 1925–2016)"
+                  className="min-h-[38px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
+                />
+                <input
+                  type="url"
+                  value={editArtistWebsite}
+                  onChange={(e) => setEditArtistWebsite(e.target.value)}
+                  placeholder="Site Web artiste / galerie / musée (https://...)"
+                  className="min-h-[38px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
+                />
+                <input
+                  type="text"
+                  value={editArtistCatalogRef}
+                  onChange={(e) => setEditArtistCatalogRef(e.target.value)}
+                  placeholder="Répertoire canadien (Guide Vallée, RCIP/CHIN, MacDonald, MNBAQ…)"
+                  className="min-h-[38px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <label htmlFor={`${uid}-adm-price`} className="block text-[10px] font-semibold uppercase text-[var(--ink-muted)]">
+                      Prix ($ CA) *
+                    </label>
+                    <input
+                      id={`${uid}-adm-price`}
+                      type="number"
+                      min={1}
+                      max={10000000}
+                      value={editPrice}
+                      onChange={(e) => setEditPrice(e.target.value)}
+                      className="tabular-nums min-h-[38px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-sm text-[var(--ink)]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor={`${uid}-adm-conf`} className="block text-[10px] font-semibold uppercase text-[var(--ink-muted)]">
+                      Confiance (%)
+                    </label>
+                    <input
+                      id={`${uid}-adm-conf`}
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={editConfidence}
+                      onChange={(e) => setEditConfidence(e.target.value)}
+                      className="tabular-nums min-h-[38px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-sm text-[var(--ink)]"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -752,41 +1035,78 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
                   onChange={(e) => setEditHasFrame(e.target.checked)}
                   className="h-4 w-4 accent-[var(--accent)]"
                 />
-                <span>L&apos;œuvre est vendue avec son cadre d&apos;origine inclus</span>
+                <span>Vendue avec cadre d&apos;origine inclus</span>
               </label>
 
-              <div className="flex flex-wrap gap-2 pt-1">
-                {selectedArtwork.status === "pending_review" ? (
-                  <button
-                    type="button"
-                    onClick={handleApproveAndPublish}
-                    disabled={moderating}
-                    className="flex flex-1 min-h-[42px] items-center justify-center gap-1.5 bg-[var(--ink)] px-4 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--bg)] transition hover:bg-emerald-700 hover:text-white disabled:opacity-50"
-                  >
-                    <Check className="h-4 w-4" aria-hidden="true" />
-                    Approuver & Publier
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleSaveMetadataOnly}
-                    disabled={moderating}
-                    className="flex flex-1 min-h-[42px] items-center justify-center gap-1.5 bg-[var(--ink)] px-4 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--bg)] transition hover:bg-[var(--accent)] hover:text-white disabled:opacity-50"
-                  >
-                    <Check className="h-4 w-4" aria-hidden="true" />
-                    Enregistrer la fiche
-                  </button>
-                )}
+              {/* Action Buttons */}
+              {creatingNew ? (
                 <button
                   type="button"
-                  onClick={handleRejectArtwork}
                   disabled={moderating}
-                  className="inline-flex min-h-[42px] items-center gap-1.5 border border-red-500/40 px-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-red-600 transition hover:bg-red-600 hover:text-white disabled:opacity-50"
+                  onClick={handleCreateAndPublishNew}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 bg-emerald-700 px-4 text-xs font-semibold uppercase tracking-[0.12em] text-white transition hover:bg-emerald-800 disabled:opacity-50"
                 >
-                  <XCircle className="h-4 w-4" aria-hidden="true" />
-                  Archiver
+                  <PlusCircle className="h-4 w-4" aria-hidden="true" />
+                  {moderating ? "Publication en cours…" : "Publier au catalogue (Toile + Cadre)"}
                 </button>
-              </div>
+              ) : (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {selectedArtwork?.status === "pending_review" ? (
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateArtworkStatus("available")}
+                      disabled={moderating}
+                      className="flex flex-1 min-h-[40px] items-center justify-center gap-1.5 bg-emerald-700 px-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-white transition hover:bg-emerald-800 disabled:opacity-50"
+                    >
+                      <Check className="h-4 w-4" aria-hidden="true" />
+                      Approuver &amp; Publier
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateArtworkStatus("keep")}
+                      disabled={moderating}
+                      className="flex flex-1 min-h-[40px] items-center justify-center gap-1.5 bg-[var(--ink)] px-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--bg)] transition hover:bg-[var(--accent)] hover:text-white disabled:opacity-50"
+                    >
+                      <Check className="h-4 w-4" aria-hidden="true" />
+                      Enregistrer
+                    </button>
+                  )}
+
+                  {selectedArtwork?.status === "available" && (
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateArtworkStatus("sold")}
+                      disabled={moderating}
+                      className="inline-flex min-h-[40px] items-center gap-1.5 border border-[var(--accent)] bg-[var(--accent-soft)] px-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--accent)] transition hover:bg-[var(--accent)] hover:text-white disabled:opacity-50"
+                    >
+                      <Tag className="h-3.5 w-3.5" aria-hidden="true" />
+                      Vendue
+                    </button>
+                  )}
+
+                  {selectedArtwork?.status === "sold" && (
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateArtworkStatus("available")}
+                      disabled={moderating}
+                      className="inline-flex min-h-[40px] items-center gap-1.5 border border-emerald-700 px-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-emerald-700 transition hover:bg-emerald-700 hover:text-white disabled:opacity-50"
+                    >
+                      Remettre dispo
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateArtworkStatus("archived")}
+                    disabled={moderating}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 border border-red-500/40 px-2.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-red-600 transition hover:bg-red-600 hover:text-white disabled:opacity-50"
+                  >
+                    <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                    Archiver
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </aside>
@@ -821,15 +1141,11 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
                 <div className="flex aspect-[4/3] items-center justify-center overflow-hidden border border-[var(--border)] bg-[var(--surface-subtle)] p-2">
                   {sourcePreviewUrl ? (
                     /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
-                      src={sourcePreviewUrl}
-                      alt="Image source"
-                      className="max-h-full max-w-full object-contain"
-                    />
+                    <img src={sourcePreviewUrl} alt="Image source" className="max-h-full max-w-full object-contain" />
                   ) : (
                     <div className="text-center text-xs text-[var(--ink-muted)] space-y-2">
                       <ImageIcon className="mx-auto h-8 w-8 opacity-40" aria-hidden="true" />
-                      <p>Sélectionnez une demande à gauche ou cliquez sur « Charger une photo locale »</p>
+                      <p>Cliquez sur « Charger une photo locale » ou sélectionnez une œuvre à gauche</p>
                     </div>
                   )}
                 </div>
@@ -847,14 +1163,10 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
                     </div>
                   ) : resultDataUrl ? (
                     /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
-                      src={resultDataUrl}
-                      alt="Image optimisée"
-                      className="max-h-full max-w-full object-contain"
-                    />
+                    <img src={resultDataUrl} alt="Image optimisée" className="max-h-full max-w-full object-contain" />
                   ) : (
                     <p className="px-4 text-center text-xs text-[var(--ink-muted)]">
-                      Cliquez sur un outil IA ci-dessous (ex. Enlever les reflets ou Extraire la toile seule) pour voir le résultat ici.
+                      Cliquez sur un outil IA ci-dessous pour voir le résultat optimisé ici.
                     </p>
                   )}
                 </div>
@@ -977,47 +1289,55 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
               </div>
             </details>
 
-            {/* Save / Chain / Download Actions */}
-            {resultDataUrl && (
+            {/* Save / Stage / Chain / Download Actions */}
+            {(resultDataUrl || sourcePreviewUrl) && (
               <div className="flex flex-wrap items-center gap-2.5 border-t border-[var(--border)] pt-4">
+                {resultDataUrl && (
+                  <button
+                    type="button"
+                    onClick={handleUseResultAsSource}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 border border-[var(--border-strong)] px-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--ink)] hover:border-[var(--accent)]"
+                  >
+                    <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                    Enchaîner
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={handleUseResultAsSource}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 border border-[var(--border-strong)] px-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--ink)] hover:border-[var(--accent)]"
+                  disabled={Boolean(savingTarget)}
+                  onClick={() => handleAssignOptimizedImage("canvas")}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 bg-emerald-700 px-3.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-white transition hover:bg-emerald-800 disabled:opacity-50"
                 >
-                  <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-                  Enchaîner (utiliser comme source)
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  {savingTarget === "canvas"
+                    ? "Enregistrement…"
+                    : creatingNew || !selectedArtwork
+                      ? "Assigner → Toile seule"
+                      : "Enregistrer → Toile seule (catalogue)"}
                 </button>
-                {selectedArtwork && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={Boolean(savingTarget)}
-                      onClick={() => handleSaveOptimizedToArtwork("canvas")}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 bg-emerald-700 px-3.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-white transition hover:bg-emerald-800 disabled:opacity-50"
-                    >
-                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      {savingTarget === "canvas" ? "Enregistrement…" : "Enregistrer → Toile seule (catalogue)"}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={Boolean(savingTarget)}
-                      onClick={() => handleSaveOptimizedToArtwork("framed")}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 border border-emerald-700 bg-emerald-700/10 px-3.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-emerald-800 transition hover:bg-emerald-700 hover:text-white disabled:opacity-50"
-                    >
-                      <Frame className="h-3.5 w-3.5" aria-hidden="true" />
-                      {savingTarget === "framed" ? "Enregistrement…" : "Enregistrer → Photo avec cadre d'origine"}
-                    </button>
-                  </>
-                )}
-                <a
-                  href={resultDataUrl}
-                  download={`oeuvralis-optimise-${Date.now()}.jpg`}
-                  className="ml-auto inline-flex min-h-[40px] items-center gap-1.5 border border-[var(--border-strong)] px-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--ink)] hover:bg-[var(--ink)] hover:text-[var(--bg)]"
+                <button
+                  type="button"
+                  disabled={Boolean(savingTarget)}
+                  onClick={() => handleAssignOptimizedImage("framed")}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 border border-emerald-700 bg-emerald-700/10 px-3.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-emerald-800 transition hover:bg-emerald-700 hover:text-white disabled:opacity-50"
                 >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  Télécharger JPEG
-                </a>
+                  <Frame className="h-3.5 w-3.5" aria-hidden="true" />
+                  {savingTarget === "framed"
+                    ? "Enregistrement…"
+                    : creatingNew || !selectedArtwork
+                      ? "Assigner → Cadre d'origine"
+                      : "Enregistrer → Photo avec cadre d'origine"}
+                </button>
+                {resultDataUrl && (
+                  <a
+                    href={resultDataUrl}
+                    download={`oeuvralis-optimise-${Date.now()}.jpg`}
+                    className="ml-auto inline-flex min-h-[40px] items-center gap-1.5 border border-[var(--border-strong)] px-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--ink)] hover:bg-[var(--ink)] hover:text-[var(--bg)]"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    JPEG
+                  </a>
+                )}
               </div>
             )}
           </div>
@@ -1034,37 +1354,6 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
               </h3>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <input
-                type="text"
-                value={researchArtist}
-                onChange={(e) => setResearchArtist(e.target.value)}
-                placeholder="Artiste (ex. Nissan Engel)"
-                className="min-h-[42px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
-              />
-              <input
-                type="text"
-                value={researchTitle}
-                onChange={(e) => setResearchTitle(e.target.value)}
-                placeholder="Titre (ex. Baroque)"
-                className="min-h-[42px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
-              />
-              <input
-                type="text"
-                value={researchMedium}
-                onChange={(e) => setResearchMedium(e.target.value)}
-                placeholder="Médium / Édition (ex. Gravure 60/150)"
-                className="min-h-[42px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
-              />
-              <input
-                type="text"
-                value={researchDims}
-                onChange={(e) => setResearchDims(e.target.value)}
-                placeholder="Dimensions (ex. 21 × 27 po)"
-                className="min-h-[42px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
-              />
-            </div>
-
             <div className="flex flex-wrap gap-3">
               <button
                 type="button"
@@ -1073,20 +1362,21 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
                 className="inline-flex min-h-[44px] items-center gap-2 border border-[var(--ink)] bg-transparent px-4 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ink)] transition hover:bg-[var(--ink)] hover:text-[var(--bg)] disabled:opacity-40"
               >
                 <ScanSearch className="h-4 w-4" aria-hidden="true" />
-                {visionLoading ? "Analyse Vision en cours…" : "1. Analyse Vision IA (photo + cadre)"}
+                {visionLoading ? "Analyse Vision en cours…" : "1. Analyse Vision IA (auto-remplit la fiche)"}
               </button>
               <button
                 type="button"
-                disabled={researchLoading || !researchArtist.trim()}
+                disabled={researchLoading || (!editArtist.trim() && !sourcePreviewUrl && !localUploadFile)}
                 onClick={handleRunArtistResearch}
                 className="inline-flex min-h-[44px] items-center gap-2 bg-[var(--ink)] px-5 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--bg)] transition hover:bg-[var(--accent)] hover:text-white disabled:opacity-40"
               >
                 <Globe className="h-4 w-4" aria-hidden="true" />
-                {researchLoading ? "Recherche cote web…" : "2. Rechercher cote & ventes comparables (Web)"}
+                {researchLoading
+                  ? "Identification & recherche cote web…"
+                  : "2. Identifier l'artiste, répertoires canadiens & cote (Web)"}
               </button>
             </div>
 
-            {/* Vision Result */}
             {visionResult && (
               <div className="border border-[var(--border)] bg-[var(--surface-subtle)] p-4 space-y-2 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1106,53 +1396,101 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
                   </p>
                 )}
                 <p className="text-[var(--ink-secondary)]">{visionResult.notes_evaluation}</p>
-                {selectedArtwork && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const mid = Math.round(
-                        (visionResult.fourchette_prix_cad.min + visionResult.fourchette_prix_cad.max) / 2
-                      );
-                      setEditPrice(String(mid));
-                      setEditConfidence(String(visionResult.indice_confiance));
-                    }}
-                    className="mt-1 inline-flex items-center gap-1 font-semibold text-[var(--accent)] underline"
-                  >
-                    Appliquer l&apos;estimation médiane ({formatCAD(Math.round((visionResult.fourchette_prix_cad.min + visionResult.fourchette_prix_cad.max) / 2), lang)}) à la fiche
-                  </button>
-                )}
               </div>
             )}
 
-            {/* Web Artist Market Research Result */}
             {researchResult && (
-              <div className="border border-[var(--border)] bg-[var(--surface-elevated)] p-5 space-y-3 text-xs leading-relaxed">
-                <p className="font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
-                  Rapport de Cote &amp; Marché — {researchResult.artist} ({researchResult.model})
-                </p>
-                <div className="whitespace-pre-wrap text-[var(--ink)]">{researchResult.report}</div>
-                {researchResult.sources.length > 0 && (
-                  <div className="border-t border-[var(--border)] pt-3 space-y-1">
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--ink-muted)]">
-                      Sources vérifiées en ligne :
+              <div className="space-y-4">
+                {researchResult.candidates && researchResult.candidates.length > 0 && (
+                  <div className="space-y-2.5">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
+                      Candidats d&apos;artistes reconnus identifiés {researchResult.signature_read ? `(signature : « ${researchResult.signature_read} »)` : ""}
                     </p>
-                    <ul className="flex flex-wrap gap-2">
-                      {researchResult.sources.map((s, idx) => (
-                        <li key={idx}>
-                          <a
-                            href={s.uri}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11px] text-[var(--accent)] hover:underline"
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                      {researchResult.candidates.map((cand, idx) => (
+                        <div
+                          key={idx}
+                          className="flex flex-col justify-between gap-3 border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-4 text-xs"
+                        >
+                          <div className="space-y-1.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <p className="text-sm font-semibold text-[var(--ink)]">{cand.full_name}</p>
+                                <p className="text-[11px] text-[var(--ink-muted)]">
+                                  {cand.life_status}{cand.region ? ` · ${cand.region}` : ""}
+                                </p>
+                              </div>
+                              <span className="shrink-0 border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--accent)]">
+                                {cand.match_likelihood}
+                              </span>
+                            </div>
+                            {cand.style_summary && (
+                              <p className="text-[var(--ink-secondary)] leading-relaxed">{cand.style_summary}</p>
+                            )}
+                            {cand.canadian_directories && (
+                              <p className="border-l-2 border-[var(--accent)] pl-2 text-[11px] text-[var(--ink)]">
+                                <strong>Répertoires / Albums :</strong> {cand.canadian_directories}
+                              </p>
+                            )}
+                            {cand.estimated_cad_range && (
+                              <p className="tabular-nums font-semibold text-emerald-700">
+                                Valeur estimée : {cand.estimated_cad_range}
+                              </p>
+                            )}
+                            {cand.website && (
+                              <a
+                                href={cand.website}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline"
+                              >
+                                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                                {cand.website.slice(0, 48)}
+                              </a>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleApplyCandidate(cand)}
+                            className="inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 bg-[var(--ink)] px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--bg)] transition hover:bg-emerald-700 hover:text-white"
                           >
-                            <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                            {s.title.slice(0, 50)}
-                          </a>
-                        </li>
+                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                            Sélectionner &amp; intégrer ses références
+                          </button>
+                        </div>
                       ))}
-                    </ul>
+                    </div>
                   </div>
                 )}
+
+                <div className="border border-[var(--border)] bg-[var(--surface-elevated)] p-5 space-y-3 text-xs leading-relaxed">
+                  <p className="font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
+                    Rapport de Cote &amp; Authentification — {researchResult.artist} ({researchResult.model})
+                  </p>
+                  <div className="whitespace-pre-wrap text-[var(--ink)]">{researchResult.report}</div>
+                  {researchResult.sources.length > 0 && (
+                    <div className="border-t border-[var(--border)] pt-3 space-y-1">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--ink-muted)]">
+                        Sources vérifiées en ligne :
+                      </p>
+                      <ul className="flex flex-wrap gap-2">
+                        {researchResult.sources.map((s, idx) => (
+                          <li key={idx}>
+                            <a
+                              href={s.uri}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11px] text-[var(--accent)] hover:underline"
+                            >
+                              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                              {s.title.slice(0, 50)}
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>
