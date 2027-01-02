@@ -160,7 +160,7 @@ export default function ArtworkDetailClient({ artwork, artistProfile }: ArtworkD
                   </div>
                 )}
                 <div className="flex justify-between gap-4">
-                  <dt className="text-[var(--ink-muted)]">Localisation</dt>
+                  <dt className="text-[var(--ink-muted)]">Localisation (ville)</dt>
                   <dd className="text-right font-medium text-[var(--ink)]">{artwork.region_qc}</dd>
                 </div>
                 <div className="flex justify-between gap-4">

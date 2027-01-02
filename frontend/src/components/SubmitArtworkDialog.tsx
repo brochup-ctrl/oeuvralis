@@ -763,21 +763,22 @@ export default function SubmitArtworkDialog({
                     className="min-h-[44px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
                   />
                 </div>
-              ) : (
-                <div className="space-y-1.5">
-                  <label htmlFor={`${uid}-reg`} className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink-secondary)]">
-                    {isFr ? "Localisation (Québec)" : "Location (Quebec)"}
-                  </label>
-                  <input
-                    id={`${uid}-reg`}
-                    type="text"
-                    maxLength={120}
-                    value={regionQc}
-                    onChange={(e) => setRegionQc(e.target.value)}
-                    className="min-h-[44px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
-                  />
-                </div>
-              )}
+              ) : null}
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor={`${uid}-reg`} className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink-secondary)]">
+                {isFr ? "Localisation — Ville d'où l'œuvre est vendue" : "Location — City where the artwork is sold"}
+              </label>
+              <input
+                id={`${uid}-reg`}
+                type="text"
+                maxLength={120}
+                value={regionQc}
+                onChange={(e) => setRegionQc(e.target.value)}
+                placeholder={isFr ? "Ex. Québec, QC · Montréal, QC · Lévis, QC" : "e.g. Quebec City, QC · Montreal, QC"}
+                className="min-h-[44px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm text-[var(--ink)]"
+              />
             </div>
 
             <div className="space-y-1.5">

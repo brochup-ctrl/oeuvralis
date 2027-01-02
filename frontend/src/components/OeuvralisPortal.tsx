@@ -951,6 +951,16 @@ export default function OeuvralisPortal() {
                       </dd>
                     </div>
                   )}
+                  {quickViewArtwork.region_qc && (
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-[var(--ink-muted)]">
+                        {lang === "fr" ? "Localisation (ville)" : "Location (City)"}
+                      </dt>
+                      <dd className="text-right font-medium text-[var(--ink)]">
+                        {quickViewArtwork.region_qc}
+                      </dd>
+                    </div>
+                  )}
                   <div className="flex justify-between gap-4">
                     <dt className="text-[var(--ink-muted)]">{lang === "fr" ? "Provenance" : "Provenance"}</dt>
                     <dd className="text-right font-medium text-[var(--ink)]">

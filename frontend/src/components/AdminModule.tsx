@@ -1512,6 +1512,13 @@ export default function AdminModule({ lang, user, onAddToB2B, onPrefillSale }: A
                 </div>
                 <input
                   type="text"
+                  value={editRegion}
+                  onChange={(e) => setEditRegion(e.target.value)}
+                  placeholder="Lieu de localisation / Ville de vente (ex. Québec, QC · Montréal, QC)"
+                  className="min-h-[38px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
+                />
+                <input
+                  type="text"
                   value={editProvenance}
                   onChange={(e) => setEditProvenance(e.target.value)}
                   placeholder="Provenance"
