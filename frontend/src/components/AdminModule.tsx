@@ -1008,23 +1008,31 @@ export default function AdminModule({ lang, user, onAddToB2B, onPrefillSale }: A
       /^\/api\/media\//.test(cleanPhoto) || /^https?:\/\//i.test(cleanPhoto)
         ? cleanPhoto.slice(0, 300)
         : "";
+    const safePrice = Number(editPrice);
+    const finalPrice = Number.isFinite(safePrice) && safePrice > 0
+      ? Math.min(10000000, Math.round(safePrice * 100) / 100)
+      : Math.max(1, Number(selectedArtwork?.prix_cad) || 1000);
+    const safeConfRaw = Number(editConfidence);
+    const finalConf = Number.isFinite(safeConfRaw)
+      ? Math.max(0, Math.min(100, Math.round(safeConfRaw)))
+      : 85;
+
     const out: Record<string, unknown> = {
-      artiste: editArtist.trim().slice(0, 120) || selectedArtwork?.artiste || "Artiste",
-      titre: editTitle.trim().slice(0, 160) || selectedArtwork?.titre || "Sans titre",
-      annee: editYear.trim().slice(0, 16) || selectedArtwork?.annee || "",
-      categorie: editCategory,
-      medium_fr: editMedium.trim().slice(0, 160) || selectedArtwork?.medium_fr || "Technique mixte",
-      medium_en: editMedium.trim().slice(0, 160) || selectedArtwork?.medium_en || "Mixed media",
-      dimensions_cm: editDims.trim().slice(0, 80) || selectedArtwork?.dimensions_cm || "24 × 18 po",
-      region_qc: editRegion.trim().slice(0, 120) || "Québec, QC",
+      artiste: (editArtist.trim() || selectedArtwork?.artiste || "Artiste").slice(0, 120),
+      titre: (editTitle.trim() || selectedArtwork?.titre || "Sans titre").slice(0, 160),
+      annee: (editYear.trim() || selectedArtwork?.annee || "").slice(0, 16),
+      categorie: editCategory || selectedArtwork?.categorie || "contemporain",
+      medium_fr: (editMedium.trim() || selectedArtwork?.medium_fr || "Technique mixte").slice(0, 160),
+      medium_en: (editMedium.trim() || selectedArtwork?.medium_en || "Mixed media").slice(0, 160),
+      dimensions_cm: (editDims.trim() || selectedArtwork?.dimensions_cm || "24 × 18 po").slice(0, 80),
+      region_qc: (editRegion.trim() || selectedArtwork?.region_qc || "Québec, QC").slice(0, 120),
       provenance_fr: editProvenance.trim().slice(0, 240),
       provenance_en: editProvenance.trim().slice(0, 240),
-      prix_cad: Math.max(1, Math.min(10000000, Number(editPrice) || selectedArtwork?.prix_cad || 1000)),
-      indice_confiance: Math.max(0, Math.min(100, Math.round(Number(editConfidence) || 85))),
+      prix_cad: finalPrice,
+      indice_confiance: finalConf,
       has_original_frame: editHasFrame,
       framed_dimensions: editFramedDims.trim().slice(0, 80),
       frame_composition: editFrameComposition.trim().slice(0, 160),
-      extra_images: editExtraImages.slice(0, 6),
       artist_recognized:
         editArtistRecognized ||
         Boolean(validPhoto) ||
@@ -1040,43 +1048,75 @@ export default function AdminModule({ lang, user, onAddToB2B, onPrefillSale }: A
       artist_exhibitions: editArtistExhibitions.trim().slice(0, 2500),
       artist_approach: editArtistApproach.trim().slice(0, 2500),
     };
+
+    const validExtras = editExtraImages
+      .filter((u) => /^\/api\/media\/artworks\/[a-f0-9]{32}\.jpg$/.test(u))
+      .slice(0, 6);
+    if (validExtras.length > 0) {
+      out.extra_images = validExtras;
+    } else if (selectedArtwork && Array.isArray(selectedArtwork.extra_images) && selectedArtwork.extra_images.length > 0) {
+      out.extra_images = deleteField();
+    }
+
     const cleanWeb = editArtistWebsite.trim();
     out.artist_website = /^https?:\/\//i.test(cleanWeb) ? cleanWeb.slice(0, 240) : "";
     return out;
   };
 
   const handleUpdateArtworkStatus = async (targetStatus: "available" | "sold" | "archived" | "keep") => {
-    if (!selectedArtwork) return;
+    if (!selectedArtwork) {
+      setErrorMsg("Sélectionnez d'abord une œuvre dans la liste de gauche.");
+      return;
+    }
     setModerating(true);
     setErrorMsg("");
     setStatusMsg("");
     try {
-      const fields: Record<string, unknown> = buildUpdateFields();
-      if (targetStatus !== "keep") {
-        fields.status = targetStatus;
+      const stripSellerPiiIfPresent = (payload: Record<string, unknown>) => {
+        if ("sellerEmail" in selectedArtwork) payload.sellerEmail = deleteField();
+        if ("sellerName" in selectedArtwork) payload.sellerName = deleteField();
+        if ("sellerPhone" in selectedArtwork) payload.sellerPhone = deleteField();
+        if ("sellerNotes" in selectedArtwork) payload.sellerNotes = deleteField();
+      };
+
+      let fields: Record<string, unknown>;
+      if (targetStatus === "archived") {
+        // Atomic status-only archive so archiving never gets blocked by form fields
+        fields = { status: "archived" };
+      } else if (targetStatus === "sold") {
+        fields = { status: "sold", validation_humaine_requise: false };
+        stripSellerPiiIfPresent(fields);
+      } else {
+        fields = buildUpdateFields();
+        if (targetStatus === "available") {
+          fields.status = "available";
+        }
+        const effectiveStatus = targetStatus === "keep" ? selectedArtwork.status : targetStatus;
+        if (effectiveStatus === "available" || effectiveStatus === "sold") {
+          fields.validation_humaine_requise = false;
+          stripSellerPiiIfPresent(fields);
+        }
       }
-      const effectiveStatus = targetStatus === "keep" ? selectedArtwork.status : targetStatus;
-      if (effectiveStatus === "available" || effectiveStatus === "sold") {
-        fields.validation_humaine_requise = false;
-        fields.sellerEmail = deleteField();
-        fields.sellerName = deleteField();
-        fields.sellerPhone = deleteField();
-        fields.sellerNotes = deleteField();
-      }
+
       await updateDoc(doc(db, "artworks", selectedArtwork.id), fields);
 
+      const titleLabel = String(fields.titre || selectedArtwork.titre);
+      const priceLabel = formatCAD(Number(fields.prix_cad || selectedArtwork.prix_cad), lang);
       if (targetStatus === "available") {
-        setStatusMsg(`« ${fields.titre} » publiée au catalogue public à ${formatCAD(Number(fields.prix_cad), lang)}.`);
+        setStatusMsg(`« ${titleLabel} » publiée au catalogue public à ${priceLabel}.`);
       } else if (targetStatus === "sold") {
-        setStatusMsg(`« ${fields.titre} » marquée comme VENDUE (badge Vendue affiché au catalogue).`);
+        setStatusMsg(`« ${titleLabel} » marquée comme VENDUE (déplacée dans l'onglet Vendues).`);
+        setQueueFilter("sold");
       } else if (targetStatus === "archived") {
-        setStatusMsg(`« ${fields.titre} » archivée et retirée du catalogue.`);
+        setStatusMsg(`« ${titleLabel} » archivée et retirée du catalogue.`);
         setSelectedArtworkId(null);
       } else {
-        setStatusMsg(`Fiche « ${fields.titre} » enregistrée avec succès.`);
+        setStatusMsg(`Modifications enregistrées sur « ${titleLabel} » !`);
       }
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `artworks/${selectedArtwork.id}`);
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error("Admin artwork update failed:", err);
+      setErrorMsg(`Erreur Firestore lors de la mise à jour : ${msg}`);
     } finally {
       setModerating(false);
     }
@@ -1767,6 +1807,17 @@ export default function AdminModule({ lang, user, onAddToB2B, onPrefillSale }: A
                     Archiver
                   </button>
                 </div>
+              )}
+
+              {statusMsg && (
+                <p role="status" className="border-l-2 border-emerald-600 bg-emerald-600/10 px-3 py-2 text-[11px] font-medium text-emerald-800 dark:text-emerald-300">
+                  {statusMsg}
+                </p>
+              )}
+              {errorMsg && (
+                <p role="alert" className="border-l-2 border-red-600 bg-red-600/10 px-3 py-2 text-[11px] font-medium text-red-700 dark:text-red-300">
+                  {errorMsg}
+                </p>
               )}
             </div>
           )}
