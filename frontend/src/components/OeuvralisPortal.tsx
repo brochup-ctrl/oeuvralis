@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   Store,
   Sun,
+  UserRound,
   X,
 } from "lucide-react";
 import { dictionary, formatCAD } from "@/lib/i18n";
@@ -41,6 +42,7 @@ import {
   PortalTab,
   getArtworkGallery,
   getArtworkImageSrc,
+  hasArtistProfile,
 } from "@/lib/types";
 import WallSimulator from "./WallSimulator";
 import ArtworkAnalyzer from "./ArtworkAnalyzer";
@@ -48,6 +50,7 @@ import B2BModule from "./B2BModule";
 import AdminModule from "./AdminModule";
 import EscrowDialog from "./EscrowDialog";
 import SubmitArtworkDialog from "./SubmitArtworkDialog";
+import ArtistProfileDialog from "./ArtistProfileDialog";
 
 const CURATED_ARTWORKS: Artwork[] = [
   {
@@ -175,6 +178,7 @@ export default function OeuvralisPortal() {
   const [query, setQuery] = useState<string>("");
 
   const [copiedShareId, setCopiedShareId] = useState<string | null>(null);
+  const [artistProfileArtwork, setArtistProfileArtwork] = useState<Artwork | null>(null);
 
   const loi25DialogRef = useRef<HTMLDialogElement | null>(null);
   const howItWorksDialogRef = useRef<HTMLDialogElement | null>(null);
@@ -684,6 +688,18 @@ export default function OeuvralisPortal() {
                               {lang === "fr" ? "Œuvre vendue sans cadre" : "Sold unframed"}
                             </p>
                           ) : null}
+                          {hasArtistProfile(art) && (
+                            <button
+                              type="button"
+                              onClick={() => setArtistProfileArtwork(art)}
+                              className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--accent)] underline underline-offset-4 transition hover:text-[var(--ink)]"
+                            >
+                              <UserRound className="h-3.5 w-3.5" aria-hidden="true" />
+                              {lang === "fr"
+                                ? "En savoir plus sur l'artiste"
+                                : "Learn more about the artist"}
+                            </button>
+                          )}
                         </div>
 
                         {/* Price & Action */}
@@ -845,6 +861,22 @@ export default function OeuvralisPortal() {
                     >
                       {quickViewArtwork.titre}
                     </h1>
+                    {hasArtistProfile(quickViewArtwork) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const target = quickViewArtwork;
+                          setQuickViewArtwork(null);
+                          setArtistProfileArtwork(target);
+                        }}
+                        className="mt-2 inline-flex items-center gap-1.5 border border-[var(--accent)] bg-[var(--accent-soft)] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--accent)] transition hover:bg-[var(--accent)] hover:text-white"
+                      >
+                        <UserRound className="h-3.5 w-3.5" aria-hidden="true" />
+                        {lang === "fr"
+                          ? "En savoir plus sur l'artiste"
+                          : "Learn more about the artist"}
+                      </button>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -1178,6 +1210,11 @@ export default function OeuvralisPortal() {
           </div>
         </div>
       </dialog>
+      <ArtistProfileDialog
+        lang={lang}
+        artwork={artistProfileArtwork}
+        onClose={() => setArtistProfileArtwork(null)}
+      />
     </div>
   );
 }

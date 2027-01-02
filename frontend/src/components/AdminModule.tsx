@@ -65,6 +65,10 @@ interface ArtistCandidate {
   website: string;
   canadian_directories: string;
   estimated_cad_range: string;
+  recognition?: string;
+  roots?: string;
+  exhibitions?: string;
+  approach?: string;
 }
 
 interface ArtistResearchResult {
@@ -118,9 +122,16 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
 
   // Full editable artwork fields (used for both "Create New" and editing any existing artwork)
   const [editArtist, setEditArtist] = useState<string>("");
+  const [editArtistRecognized, setEditArtistRecognized] = useState<boolean>(false);
+  const [editArtistPhotoUrl, setEditArtistPhotoUrl] = useState<string>("");
+  const [uploadingArtistPhoto, setUploadingArtistPhoto] = useState<boolean>(false);
   const [editArtistStatus, setEditArtistStatus] = useState<string>("");
   const [editArtistWebsite, setEditArtistWebsite] = useState<string>("");
   const [editArtistCatalogRef, setEditArtistCatalogRef] = useState<string>("");
+  const [editArtistRecognition, setEditArtistRecognition] = useState<string>("");
+  const [editArtistRoots, setEditArtistRoots] = useState<string>("");
+  const [editArtistExhibitions, setEditArtistExhibitions] = useState<string>("");
+  const [editArtistApproach, setEditArtistApproach] = useState<string>("");
   const [editTitle, setEditTitle] = useState<string>("");
   const [editYear, setEditYear] = useState<string>(String(new Date().getFullYear()));
   const [editCategory, setEditCategory] = useState<string>("contemporain");
@@ -227,9 +238,15 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
     setCreatingNew(true);
     setSelectedArtworkId(null);
     setEditArtist("");
+    setEditArtistRecognized(false);
+    setEditArtistPhotoUrl("");
     setEditArtistStatus("");
     setEditArtistWebsite("");
     setEditArtistCatalogRef("");
+    setEditArtistRecognition("");
+    setEditArtistRoots("");
+    setEditArtistExhibitions("");
+    setEditArtistApproach("");
     setEditTitle("");
     setEditYear(String(new Date().getFullYear()));
     setEditCategory("contemporain");
@@ -262,9 +279,15 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
     setCreatingNew(true);
     setSelectedArtworkId(null);
     setEditArtist("");
+    setEditArtistRecognized(false);
+    setEditArtistPhotoUrl("");
     setEditArtistStatus("");
     setEditArtistWebsite("");
     setEditArtistCatalogRef("");
+    setEditArtistRecognition("");
+    setEditArtistRoots("");
+    setEditArtistExhibitions("");
+    setEditArtistApproach("");
     setEditTitle("");
     setEditMedium("");
     setEditDims("");
@@ -379,13 +402,55 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
     }
   };
 
+  const handleUploadArtistPhoto = async (file: File | null) => {
+    if (!file) return;
+    setUploadingArtistPhoto(true);
+    setErrorMsg("");
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch("/api/upload-artwork-photo", { method: "POST", body: form });
+      const data = await res.json().catch(() => ({}));
+      const url = data.imageUrl || data.image_url;
+      if (!res.ok || !url) throw new Error(data.detail || "Erreur téléversement photo artiste.");
+      setEditArtistPhotoUrl(String(url));
+      setEditArtistRecognized(true);
+      if (selectedArtwork && !creatingNew) {
+        await updateDoc(doc(db, "artworks", selectedArtwork.id), {
+          artist_photo_url: String(url),
+          artist_recognized: true,
+        });
+      }
+      setStatusMsg("Portrait de l'artiste enregistré (EXIF/GPS retirés).");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Erreur photo artiste");
+    } finally {
+      setUploadingArtistPhoto(false);
+    }
+  };
+
   // Sync studio inputs whenever user picks an existing artwork from the queue
   useEffect(() => {
     if (!selectedArtwork) return;
     setEditArtist(selectedArtwork.artiste || "");
+    setEditArtistRecognized(
+      Boolean(
+        selectedArtwork.artist_recognized ||
+          selectedArtwork.artist_photo_url ||
+          selectedArtwork.artist_recognition ||
+          selectedArtwork.artist_roots ||
+          selectedArtwork.artist_exhibitions ||
+          selectedArtwork.artist_approach
+      )
+    );
+    setEditArtistPhotoUrl(selectedArtwork.artist_photo_url || "");
     setEditArtistStatus(selectedArtwork.artist_status || "");
     setEditArtistWebsite(selectedArtwork.artist_website || "");
     setEditArtistCatalogRef(selectedArtwork.artist_catalog_ref || "");
+    setEditArtistRecognition(selectedArtwork.artist_recognition || "");
+    setEditArtistRoots(selectedArtwork.artist_roots || "");
+    setEditArtistExhibitions(selectedArtwork.artist_exhibitions || "");
+    setEditArtistApproach(selectedArtwork.artist_approach || "");
     setEditTitle(selectedArtwork.titre || "");
     setEditYear(selectedArtwork.annee || String(new Date().getFullYear()));
     setEditCategory(selectedArtwork.categorie || "contemporain");
@@ -787,6 +852,20 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
       if (editFramedDims.trim()) payload.framed_dimensions = editFramedDims.trim().slice(0, 80);
       if (editFrameComposition.trim()) payload.frame_composition = editFrameComposition.trim().slice(0, 160);
       if (editExtraImages.length > 0) payload.extra_images = editExtraImages.slice(0, 6);
+      const hasAnyRecognizedInfo =
+        editArtistRecognized ||
+        Boolean(editArtistPhotoUrl.trim()) ||
+        Boolean(editArtistRecognition.trim()) ||
+        Boolean(editArtistRoots.trim()) ||
+        Boolean(editArtistExhibitions.trim()) ||
+        Boolean(editArtistApproach.trim());
+      if (hasAnyRecognizedInfo) payload.artist_recognized = true;
+      if (
+        editArtistPhotoUrl.trim() &&
+        (/^\/api\/media\//.test(editArtistPhotoUrl.trim()) || /^https?:\/\//i.test(editArtistPhotoUrl.trim()))
+      ) {
+        payload.artist_photo_url = editArtistPhotoUrl.trim().slice(0, 300);
+      }
       if (editArtistStatus.trim()) payload.artist_status = editArtistStatus.trim().slice(0, 80);
       if (editArtistWebsite.trim() && /^https?:\/\//i.test(editArtistWebsite.trim())) {
         payload.artist_website = editArtistWebsite.trim().slice(0, 240);
@@ -794,6 +873,10 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
       if (editArtistCatalogRef.trim()) {
         payload.artist_catalog_ref = editArtistCatalogRef.trim().slice(0, 320);
       }
+      if (editArtistRecognition.trim()) payload.artist_recognition = editArtistRecognition.trim().slice(0, 2500);
+      if (editArtistRoots.trim()) payload.artist_roots = editArtistRoots.trim().slice(0, 2500);
+      if (editArtistExhibitions.trim()) payload.artist_exhibitions = editArtistExhibitions.trim().slice(0, 2500);
+      if (editArtistApproach.trim()) payload.artist_approach = editArtistApproach.trim().slice(0, 2500);
 
       const docRef = await addDoc(collection(db, "artworks"), payload);
       setCreatingNew(false);
@@ -895,15 +978,25 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
 
   const handleApplyCandidate = (cand: ArtistCandidate) => {
     if (cand.full_name) setEditArtist(cand.full_name);
+    setEditArtistRecognized(true);
     if (cand.life_status) setEditArtistStatus(cand.life_status);
     if (cand.website) setEditArtistWebsite(cand.website);
     if (cand.canadian_directories) setEditArtistCatalogRef(cand.canadian_directories);
+    if (cand.recognition) setEditArtistRecognition(cand.recognition);
+    if (cand.roots) setEditArtistRoots(cand.roots);
+    if (cand.exhibitions) setEditArtistExhibitions(cand.exhibitions);
+    if (cand.approach) setEditArtistApproach(cand.approach);
     setStatusMsg(
-      `Artiste « ${cand.full_name} » et ses références canadiennes appliqués à la fiche !`
+      `Artiste reconnu(e) « ${cand.full_name} », ses références canadiennes et ses 4 sections biographiques ont été appliqués à la fiche !`
     );
   };
 
   const buildUpdateFields = () => {
+    const cleanPhoto = editArtistPhotoUrl.trim();
+    const validPhoto =
+      /^\/api\/media\//.test(cleanPhoto) || /^https?:\/\//i.test(cleanPhoto)
+        ? cleanPhoto.slice(0, 300)
+        : "";
     const out: Record<string, unknown> = {
       artiste: editArtist.trim().slice(0, 120) || selectedArtwork?.artiste || "Artiste",
       titre: editTitle.trim().slice(0, 160) || selectedArtwork?.titre || "Sans titre",
@@ -921,8 +1014,20 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
       framed_dimensions: editFramedDims.trim().slice(0, 80),
       frame_composition: editFrameComposition.trim().slice(0, 160),
       extra_images: editExtraImages.slice(0, 6),
+      artist_recognized:
+        editArtistRecognized ||
+        Boolean(validPhoto) ||
+        Boolean(editArtistRecognition.trim()) ||
+        Boolean(editArtistRoots.trim()) ||
+        Boolean(editArtistExhibitions.trim()) ||
+        Boolean(editArtistApproach.trim()),
+      artist_photo_url: validPhoto,
       artist_status: editArtistStatus.trim().slice(0, 80),
       artist_catalog_ref: editArtistCatalogRef.trim().slice(0, 320),
+      artist_recognition: editArtistRecognition.trim().slice(0, 2500),
+      artist_roots: editArtistRoots.trim().slice(0, 2500),
+      artist_exhibitions: editArtistExhibitions.trim().slice(0, 2500),
+      artist_approach: editArtistApproach.trim().slice(0, 2500),
     };
     const cleanWeb = editArtistWebsite.trim();
     out.artist_website = /^https?:\/\//i.test(cleanWeb) ? cleanWeb.slice(0, 240) : "";
@@ -1304,27 +1409,146 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
                   placeholder="Provenance"
                   className="min-h-[38px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
                 />
-                <input
-                  type="text"
-                  value={editArtistStatus}
-                  onChange={(e) => setEditArtistStatus(e.target.value)}
-                  placeholder="Statut artiste (ex. Vivante, Décédée 1925–2016)"
-                  className="min-h-[38px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
-                />
-                <input
-                  type="url"
-                  value={editArtistWebsite}
-                  onChange={(e) => setEditArtistWebsite(e.target.value)}
-                  placeholder="Site Web artiste / galerie / musée (https://...)"
-                  className="min-h-[38px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
-                />
-                <input
-                  type="text"
-                  value={editArtistCatalogRef}
-                  onChange={(e) => setEditArtistCatalogRef(e.target.value)}
-                  placeholder="Répertoire canadien (Guide Vallée, RCIP/CHIN, MacDonald, MNBAQ…)"
-                  className="min-h-[38px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
-                />
+                {/* Recognized Artist Profile Editor */}
+                <div className="space-y-2.5 border border-[var(--border-strong)] bg-[var(--surface-subtle)] p-3">
+                  <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-semibold text-[var(--ink)]">
+                    <span className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={editArtistRecognized}
+                        onChange={(e) => setEditArtistRecognized(e.target.checked)}
+                        className="h-4 w-4 accent-[var(--accent)]"
+                      />
+                      <span>Artiste reconnu(e) — Fiche « En savoir plus sur l&apos;artiste »</span>
+                    </span>
+                    <BadgeCheck className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                  </label>
+
+                  {editArtistRecognized && (
+                    <div className="space-y-2.5 border-t border-[var(--border)] pt-2.5">
+                      {/* Artist Photo Upload + Preview */}
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden border border-[var(--border-strong)] bg-[var(--surface)]">
+                          {editArtistPhotoUrl ? (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img src={editArtistPhotoUrl} alt={editArtist || "Artiste"} className="h-full w-full object-cover" />
+                          ) : (
+                            <ImageIcon className="h-5 w-5 text-[var(--ink-muted)]" aria-hidden="true" />
+                          )}
+                        </div>
+                        <div className="flex-1 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <label className="inline-flex min-h-[32px] cursor-pointer items-center gap-1.5 border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 text-[11px] font-semibold text-[var(--ink)] hover:border-[var(--accent)]">
+                              <Upload className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+                              {uploadingArtistPhoto ? "Envoi…" : "Photo de l'artiste"}
+                              <input
+                                type="file"
+                                accept="image/*"
+                                disabled={uploadingArtistPhoto}
+                                className="sr-only"
+                                onChange={(e) => handleUploadArtistPhoto(e.target.files?.[0] || null)}
+                              />
+                            </label>
+                            {editArtistPhotoUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setEditArtistPhotoUrl("")}
+                                className="text-[10px] font-semibold text-red-600 hover:underline"
+                              >
+                                Retirer
+                              </button>
+                            )}
+                          </div>
+                          <input
+                            type="url"
+                            value={editArtistPhotoUrl}
+                            onChange={(e) => setEditArtistPhotoUrl(e.target.value)}
+                            placeholder="Ou coller l'URL de la photo (https://...)"
+                            className="min-h-[32px] w-full border border-[var(--border)] bg-[var(--surface-elevated)] px-2 text-[11px] text-[var(--ink)]"
+                          />
+                        </div>
+                      </div>
+
+                      <input
+                        type="url"
+                        value={editArtistWebsite}
+                        onChange={(e) => setEditArtistWebsite(e.target.value)}
+                        placeholder="Site Web sur l'artiste / galerie / musée (https://...)"
+                        className="min-h-[36px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
+                      />
+                      <input
+                        type="text"
+                        value={editArtistStatus}
+                        onChange={(e) => setEditArtistStatus(e.target.value)}
+                        placeholder="Statut artiste (ex. Vivante, Décédée 1925–2016)"
+                        className="min-h-[36px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
+                      />
+                      <input
+                        type="text"
+                        value={editArtistCatalogRef}
+                        onChange={(e) => setEditArtistCatalogRef(e.target.value)}
+                        placeholder="Répertoire canadien (Guide Vallée, RCIP/CHIN, MacDonald, MNBAQ…)"
+                        className="min-h-[36px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
+                      />
+
+                      <div className="space-y-1">
+                        <label htmlFor={`${uid}-art-rec`} className="block text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--accent)]">
+                          Reconnaissance officielle &amp; institutionnelle
+                        </label>
+                        <textarea
+                          id={`${uid}-art-rec`}
+                          rows={2}
+                          value={editArtistRecognition}
+                          onChange={(e) => setEditArtistRecognition(e.target.value)}
+                          placeholder="Prix, bourses, collections muséales (MNBAQ, MBAC), académies, répertoires..."
+                          className="w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-2 text-xs text-[var(--ink)]"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label htmlFor={`${uid}-art-roots`} className="block text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--accent)]">
+                          Lieux d&apos;ancrage &amp; rayonnement
+                        </label>
+                        <textarea
+                          id={`${uid}-art-roots`}
+                          rows={2}
+                          value={editArtistRoots}
+                          onChange={(e) => setEditArtistRoots(e.target.value)}
+                          placeholder="Régions d'attache (Québec, Charlevoix, Montréal…), ateliers, rayonnement international..."
+                          className="w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-2 text-xs text-[var(--ink)]"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label htmlFor={`${uid}-art-exhib`} className="block text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--accent)]">
+                          Expositions &amp; carrière
+                        </label>
+                        <textarea
+                          id={`${uid}-art-exhib`}
+                          rows={2}
+                          value={editArtistExhibitions}
+                          onChange={(e) => setEditArtistExhibitions(e.target.value)}
+                          placeholder="Expositions solos et collectives marquantes, galeries représentantes, jalons de carrière..."
+                          className="w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-2 text-xs text-[var(--ink)]"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label htmlFor={`${uid}-art-approach`} className="block text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--accent)]">
+                          Démarche
+                        </label>
+                        <textarea
+                          id={`${uid}-art-approach`}
+                          rows={2}
+                          value={editArtistApproach}
+                          onChange={(e) => setEditArtistApproach(e.target.value)}
+                          placeholder="Démarche artistique, thèmes privilégiés, technique, palette et signature stylistique..."
+                          className="w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-2 text-xs text-[var(--ink)]"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
                     <label htmlFor={`${uid}-adm-price`} className="block text-[10px] font-semibold uppercase text-[var(--ink-muted)]">

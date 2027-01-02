@@ -17,6 +17,10 @@ export interface ArtistCandidate {
   website: string;
   canadian_directories: string;
   estimated_cad_range: string;
+  recognition?: string;
+  roots?: string;
+  exhibitions?: string;
+  approach?: string;
 }
 
 function extractJsonBlock(raw: string): Record<string, unknown> | null {
@@ -103,6 +107,11 @@ export async function POST(req: NextRequest) {
       "   - Son site Web officiel ou fiche galerie / musée vérifiée (URL commençant par https://, sinon chaîne vide)",
       "   - Ses mentions dans les répertoires et albums d'artistes reconnus au Canada et au Québec : **Guide Vallée**, **Répertoire des artistes au Canada (RCIP / CHIN)**, **Colin S. MacDonald (A Dictionary of Canadian Artists)**, **Magazin'Art**, **Musée national des beaux-arts du Québec (MNBAQ)**, **Musée des beaux-arts du Canada (MBAC)**, **Institut des arts figuratifs (IAF)**, **RAAV**, **Heffel / BYDealers / Cowley Abbott / Iegor**.",
       "   - Une fourchette de valeur estimée en $ CA pour ce format/médium.",
+      "   - Pour préparer sa fiche artiste publique (4 sections synthétiques en français, 2 à 4 phrases chacune, factuelles) :",
+      "     * recognition : Reconnaissance officielle & institutionnelle (prix, bourses, collections muséales, académies, répertoires)",
+      "     * roots : Lieux d'ancrage & rayonnement (régions du Québec/Canada, ateliers, rayonnement international)",
+      "     * exhibitions : Expositions & carrière (expositions solos/collectives marquantes, galeries, jalons)",
+      "     * approach : Démarche artistique (thèmes, technique, palette, signature stylistique)",
       "",
       "Réponds STRICTEMENT avec un bloc JSON valide (dans ```json ... ```) respectant exactement cette structure :",
       "```json",
@@ -117,7 +126,11 @@ export async function POST(req: NextRequest) {
       '      "style_summary": "Courte explication du style, sujets typiques et correspondance avec la signature",',
       '      "website": "https://... ou vide",',
       '      "canadian_directories": "Ex. Répertoriée dans Guide Vallée, RCIP/CHIN (Artistes au Canada), Magazin\'Art, MNBAQ...",',
-      '      "estimated_cad_range": "Ex. 450 $ – 1 100 $ CA"',
+      '      "estimated_cad_range": "Ex. 450 $ – 1 100 $ CA",',
+      '      "recognition": "Reconnaissance officielle et institutionnelle...",',
+      '      "roots": "Lieux d\'ancrage et rayonnement...",',
+      '      "exhibitions": "Expositions et jalons de carrière...",',
+      '      "approach": "Démarche artistique..."',
       "    }",
       "  ],",
       '  "report": "Rapport détaillé en français (biographie du candidat principal, ventes comparables aux enchères, distinction original vs reproduction/gravure, conseils d\'authentification et recommandation de prix en $ CA)."',
@@ -162,6 +175,10 @@ export async function POST(req: NextRequest) {
           website: typeof c.website === "string" && /^https?:\/\//i.test(c.website.trim()) ? c.website.trim() : "",
           canadian_directories: String(c.canadian_directories || ""),
           estimated_cad_range: String(c.estimated_cad_range || ""),
+          recognition: String(c.recognition || ""),
+          roots: String(c.roots || ""),
+          exhibitions: String(c.exhibitions || ""),
+          approach: String(c.approach || ""),
         }))
       : [];
 

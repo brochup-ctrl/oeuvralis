@@ -38,6 +38,12 @@ rules_version = '2';
 //   - artist_status: string (optional, 0..80 chars) - Artist life/career status (e.g. "Vivant(e)", "Décédé(e) (1925–2016)")
 //   - artist_website: string (optional, 0..240 chars; if non-empty, must match '^https?://.+') - Artist official website or gallery URL
 //   - artist_catalog_ref: string (optional, 0..320 chars) - Canadian art directory / album references (e.g. Guide Vallée, CHIN/RCIP, Colin MacDonald, MNBAQ)
+//   - artist_recognized: bool (optional; writable only by isB2BAdmin(), immutable for non-admin owners) - Curated recognized-artist badge
+//   - artist_photo_url: string (optional, 0..300 chars; empty, '/api/media/...' without '..', or 'https?://.+'; writable only by isB2BAdmin(), immutable for non-admin owners) - Artist portrait photo URL
+//   - artist_recognition: string (optional, 0..2500 chars; writable only by isB2BAdmin(), immutable for non-admin owners) - Reconnaissance officielle & institutionnelle
+//   - artist_roots: string (optional, 0..2500 chars; writable only by isB2BAdmin(), immutable for non-admin owners) - Lieux d'ancrage & rayonnement
+//   - artist_exhibitions: string (optional, 0..2500 chars; writable only by isB2BAdmin(), immutable for non-admin owners) - Expositions & carrière
+//   - artist_approach: string (optional, 0..2500 chars; writable only by isB2BAdmin(), immutable for non-admin owners) - Démarche artistique
 //   - annee: string (optional, 0..16 chars) - Creation year
 //   - medium_fr: string (required, 1..160 chars) - Medium (FR)
 //   - medium_en: string (optional, 0..160 chars) - Medium (EN)
@@ -222,6 +228,14 @@ service cloud.firestore {
              val.matches('^/api/media/artworks/[a-f0-9]{32}[.]jpg$');
     }
 
+    function isValidArtistPhotoUrl(val) {
+      return val is string &&
+             val.size() <= 300 &&
+             (val.size() == 0 ||
+              (val.matches('^/api/media/.+') && !val.matches('.*\\.\\..*')) ||
+              val.matches('^https?://.+'));
+    }
+
     function isValidExtraImages(val) {
       return val is list &&
              val.size() <= 6 &&
@@ -249,6 +263,12 @@ service cloud.firestore {
                'artist_status',
                'artist_website',
                'artist_catalog_ref',
+               'artist_recognized',
+               'artist_photo_url',
+               'artist_recognition',
+               'artist_roots',
+               'artist_exhibitions',
+               'artist_approach',
                'annee',
                'medium_fr',
                'medium_en',
@@ -312,6 +332,14 @@ service cloud.firestore {
                (data.artist_website.size() == 0 ||
                 data.artist_website.matches('^https?://.+')))) &&
              isValidOptionalString(data, 'artist_catalog_ref', 0, 320) &&
+             (!('artist_recognized' in data) ||
+              data.artist_recognized is bool) &&
+             (!('artist_photo_url' in data) ||
+              isValidArtistPhotoUrl(data.artist_photo_url)) &&
+             isValidOptionalString(data, 'artist_recognition', 0, 2500) &&
+             isValidOptionalString(data, 'artist_roots', 0, 2500) &&
+             isValidOptionalString(data, 'artist_exhibitions', 0, 2500) &&
+             isValidOptionalString(data, 'artist_approach', 0, 2500) &&
              isValidOptionalString(data, 'annee', 0, 16) &&
              validStringLength(data.medium_fr, 1, 160) &&
              isValidOptionalString(data, 'medium_en', 0, 160) &&
@@ -348,6 +376,15 @@ service cloud.firestore {
              (!('source_b2b' in data) ||
               (data.source_b2b is bool && (!data.source_b2b || isB2BAdmin()))) &&
              isValidDateString(data.createdAt);
+    }
+
+    function hasNoAdminMonographFields(data) {
+      return (!('artist_recognized' in data) || data.artist_recognized == false) &&
+             (!('artist_photo_url' in data) || data.artist_photo_url == '') &&
+             (!('artist_recognition' in data) || data.artist_recognition == '') &&
+             (!('artist_roots' in data) || data.artist_roots == '') &&
+             (!('artist_exhibitions' in data) || data.artist_exhibitions == '') &&
+             (!('artist_approach' in data) || data.artist_approach == '');
     }
 
     function isValidArtworkCreateStatus(data) {
@@ -627,7 +664,8 @@ service cloud.firestore {
       allow create: if isAuthenticated() &&
                        uidUnchanged('ownerUid') &&
                        isValidArtwork(request.resource.data) &&
-                       isValidArtworkCreateStatus(request.resource.data);
+                       isValidArtworkCreateStatus(request.resource.data) &&
+                       (isB2BAdmin() || hasNoAdminMonographFields(request.resource.data));
 
       allow update: if isAuthenticated() &&
                        uidNotModified('ownerUid') &&
@@ -636,7 +674,15 @@ service cloud.firestore {
                        (
                          (isB2BAdmin() && isValidAdminArtworkUpdateStatus()) ||
                          (isOwner(resource.data.ownerUid) &&
-                          areImmutableFieldsUnchanged(['source_b2b']) &&
+                          areImmutableFieldsUnchanged([
+                            'source_b2b',
+                            'artist_recognized',
+                            'artist_photo_url',
+                            'artist_recognition',
+                            'artist_roots',
+                            'artist_exhibitions',
+                            'artist_approach'
+                          ]) &&
                           isValidArtworkUpdateStatus())
                        );
 

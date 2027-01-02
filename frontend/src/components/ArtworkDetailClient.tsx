@@ -9,11 +9,12 @@ import {
   Frame,
   Lock,
   Share2,
-  ShieldCheck,
+  UserRound,
 } from "lucide-react";
 import { formatCAD } from "@/lib/i18n";
-import { Artwork, getArtworkGallery } from "@/lib/types";
+import { Artwork, getArtworkGallery, hasArtistProfile } from "@/lib/types";
 import EscrowDialog from "./EscrowDialog";
+import ArtistProfileDialog from "./ArtistProfileDialog";
 
 interface ArtworkDetailClientProps {
   artwork: Artwork;
@@ -24,6 +25,7 @@ export default function ArtworkDetailClient({ artwork }: ArtworkDetailClientProp
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
   const [copied, setCopied] = useState(false);
   const [escrowOpen, setEscrowOpen] = useState(false);
+  const [artistProfileOpen, setArtistProfileOpen] = useState(false);
 
   const isSold = artwork.status === "sold";
   const currentPhoto = gallery[activePhotoIdx] || gallery[0];
@@ -105,8 +107,18 @@ export default function ArtworkDetailClient({ artwork }: ArtworkDetailClientProp
                 <h1 className="mt-1 font-serif-display text-4xl italic leading-tight text-[var(--ink)]">
                   {artwork.titre}
                 </h1>
+                {hasArtistProfile(artwork) && (
+                  <button
+                    type="button"
+                    onClick={() => setArtistProfileOpen(true)}
+                    className="mt-3 inline-flex items-center gap-1.5 border border-[var(--accent)] bg-[var(--accent-soft)] px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--accent)] transition hover:bg-[var(--accent)] hover:text-white"
+                  >
+                    <UserRound className="h-3.5 w-3.5" aria-hidden="true" />
+                    En savoir plus sur l&apos;artiste
+                  </button>
+                )}
                 {isSold && (
-                  <span className="mt-3 inline-flex items-center gap-1.5 border border-red-600/40 bg-red-600/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-red-700">
+                  <span className="mt-3 ml-2 inline-flex items-center gap-1.5 border border-red-600/40 bg-red-600/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-red-700">
                     <span className="h-2 w-2 rounded-full bg-red-600" aria-hidden="true" />
                     Œuvre vendue
                   </span>
@@ -176,7 +188,7 @@ export default function ArtworkDetailClient({ artwork }: ArtworkDetailClientProp
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 font-semibold text-[var(--accent)] hover:underline"
                       >
-                        Consulter la fiche artiste
+                        Site Web officiel
                         <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </a>
                     </dd>
@@ -207,7 +219,7 @@ export default function ArtworkDetailClient({ artwork }: ArtworkDetailClientProp
                   className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 bg-[var(--ink)] px-5 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--bg)] transition hover:bg-[var(--accent)] hover:text-white"
                 >
                   <Lock className="h-4 w-4" aria-hidden="true" />
-                  Faire une demande d&apos;acquisition
+                  Faire une offre d&apos;achat
                 </button>
               )}
 
@@ -227,6 +239,12 @@ export default function ArtworkDetailClient({ artwork }: ArtworkDetailClientProp
         lang="fr"
         artwork={escrowOpen ? artwork : null}
         onClose={() => setEscrowOpen(false)}
+      />
+
+      <ArtistProfileDialog
+        lang="fr"
+        artwork={artistProfileOpen ? artwork : null}
+        onClose={() => setArtistProfileOpen(false)}
       />
     </div>
   );

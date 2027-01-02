@@ -26,9 +26,15 @@ export interface Artwork {
   has_original_frame?: boolean;
   framed_dimensions?: string;
   frame_composition?: string;
+  artist_recognized?: boolean;
+  artist_photo_url?: string | null;
   artist_status?: string;
   artist_website?: string;
   artist_catalog_ref?: string;
+  artist_recognition?: string;
+  artist_roots?: string;
+  artist_exhibitions?: string;
+  artist_approach?: string;
   source_b2b?: boolean;
   status?: string;
   sellerEmail?: string;
@@ -210,3 +216,17 @@ export function getArtworkGallery(artwork: Artwork): ArtworkGalleryItem[] {
   }
   return items;
 }
+
+export function hasArtistProfile(artwork: Artwork): boolean {
+  return Boolean(
+    artwork.artist_recognized ||
+      artwork.artist_photo_url ||
+      artwork.artist_website ||
+      artwork.artist_catalog_ref ||
+      artwork.artist_recognition ||
+      artwork.artist_roots ||
+      artwork.artist_exhibitions ||
+      artwork.artist_approach
+  );
+}
+
