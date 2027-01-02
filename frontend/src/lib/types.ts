@@ -217,7 +217,44 @@ export function getArtworkGallery(artwork: Artwork): ArtworkGalleryItem[] {
   return items;
 }
 
-export function hasArtistProfile(artwork: Artwork): boolean {
+export interface ArtistProfile {
+  id: string; // normalized artist slug
+  name: string;
+  recognized: boolean;
+  status?: string;
+  photo_url?: string;
+  website?: string;
+  catalog_ref?: string;
+  recognition?: string;
+  roots?: string;
+  exhibitions?: string;
+  approach?: string;
+  updatedAt: string;
+}
+
+export function normalizeArtistSlug(name: string): string {
+  return (name || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 100);
+}
+
+export function hasArtistProfile(artwork: Artwork, profile?: ArtistProfile | null): boolean {
+  if (profile) {
+    return Boolean(
+      profile.photo_url ||
+        profile.website ||
+        profile.catalog_ref ||
+        profile.status ||
+        profile.recognition ||
+        profile.roots ||
+        profile.exhibitions ||
+        profile.approach
+    );
+  }
   return Boolean(
     artwork.artist_recognized ||
       artwork.artist_photo_url ||
@@ -229,4 +266,5 @@ export function hasArtistProfile(artwork: Artwork): boolean {
       artwork.artist_approach
   );
 }
+
 

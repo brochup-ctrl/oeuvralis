@@ -2,17 +2,19 @@
 
 import React, { useEffect, useId, useRef } from "react";
 import { ArrowUpRight, Award, BookOpen, Compass, Globe, Sparkles, UserRound, X } from "lucide-react";
-import { Artwork, Lang } from "@/lib/types";
+import { ArtistProfile, Artwork, Lang } from "@/lib/types";
 
 interface ArtistProfileDialogProps {
   lang: Lang;
   artwork: Artwork | null;
+  artistProfile?: ArtistProfile | null;
   onClose: () => void;
 }
 
 export default function ArtistProfileDialog({
   lang,
   artwork,
+  artistProfile,
   onClose,
 }: ArtistProfileDialogProps) {
   const uid = useId();
@@ -29,6 +31,17 @@ export default function ArtistProfileDialog({
     }
   }, [artwork]);
 
+  const artistName = artistProfile?.name || artwork?.artiste || "";
+  const isRecognized = Boolean(artistProfile?.recognized ?? artwork?.artist_recognized);
+  const photoUrl = artistProfile?.photo_url || artwork?.artist_photo_url || "";
+  const artistStatus = artistProfile?.status || artwork?.artist_status || "";
+  const website = artistProfile?.website || artwork?.artist_website || "";
+  const catalogRef = artistProfile?.catalog_ref || artwork?.artist_catalog_ref || "";
+  const recognitionText = artistProfile?.recognition || artwork?.artist_recognition || "";
+  const rootsText = artistProfile?.roots || artwork?.artist_roots || "";
+  const exhibitionsText = artistProfile?.exhibitions || artwork?.artist_exhibitions || "";
+  const approachText = artistProfile?.approach || artwork?.artist_approach || "";
+
   const sections = artwork
     ? [
         {
@@ -36,28 +49,28 @@ export default function ArtistProfileDialog({
           icon: Award,
           titleFr: "Reconnaissance officielle & institutionnelle",
           titleEn: "Official & Institutional Recognition",
-          body: artwork.artist_recognition,
+          body: recognitionText,
         },
         {
           key: "roots",
           icon: Compass,
           titleFr: "Lieux d'ancrage & rayonnement",
           titleEn: "Geographic Roots & Reach",
-          body: artwork.artist_roots,
+          body: rootsText,
         },
         {
           key: "exhibitions",
           icon: BookOpen,
           titleFr: "Expositions & carrière",
           titleEn: "Exhibitions & Career",
-          body: artwork.artist_exhibitions,
+          body: exhibitionsText,
         },
         {
           key: "approach",
           icon: Sparkles,
           titleFr: "Démarche",
           titleEn: "Artistic Approach",
-          body: artwork.artist_approach,
+          body: approachText,
         },
       ].filter((s) => Boolean(s.body && s.body.trim()))
     : [];
@@ -74,12 +87,12 @@ export default function ArtistProfileDialog({
           {/* Header */}
           <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] pb-5">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-              {artwork.artist_photo_url ? (
+              {photoUrl ? (
                 <div className="h-24 w-24 shrink-0 overflow-hidden border border-[var(--border-strong)] bg-[var(--surface-subtle)] shadow-sm">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={artwork.artist_photo_url}
-                    alt={artwork.artiste}
+                    src={photoUrl}
+                    alt={artistName}
                     className="h-full w-full object-cover"
                   />
                 </div>
@@ -91,19 +104,25 @@ export default function ArtistProfileDialog({
 
               <div className="space-y-1.5">
                 <p className="gallery-eyebrow">
-                  {isFr ? "Artiste reconnu(e) · Fiche biographique" : "Recognized Artist · Profile"}
+                  {isRecognized
+                    ? isFr
+                      ? "Artiste reconnu(e) · Fiche biographique"
+                      : "Recognized Artist · Profile"
+                    : isFr
+                      ? "Profil de l'artiste"
+                      : "Artist Profile"}
                 </p>
                 <h1
                   id={`${uid}-artist-title`}
                   className="font-serif-display text-3xl italic leading-tight text-[var(--ink)]"
                 >
-                  {artwork.artiste}
+                  {artistName}
                 </h1>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--ink-secondary)]">
-                  {artwork.artist_status && <span>{artwork.artist_status}</span>}
-                  {artwork.artist_website && (
+                  {artistStatus && <span>{artistStatus}</span>}
+                  {website && (
                     <a
-                      href={artwork.artist_website}
+                      href={website}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 font-semibold text-[var(--accent)] hover:underline"
@@ -128,12 +147,12 @@ export default function ArtistProfileDialog({
           </div>
 
           {/* Canadian Directories / Reference Strip */}
-          {artwork.artist_catalog_ref && (
+          {catalogRef && (
             <div className="border-l-2 border-[var(--accent)] bg-[var(--surface-elevated)] px-4 py-3 text-xs">
               <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
-                {isFr ? "Répertoires & Albums d'artistes reconnus" : "Recognized Art Directories"}
+                {isFr ? "Répertoires & Albums d'artistes" : "Art Directories & References"}
               </p>
-              <p className="mt-1 leading-relaxed text-[var(--ink)]">{artwork.artist_catalog_ref}</p>
+              <p className="mt-1 leading-relaxed text-[var(--ink)]">{catalogRef}</p>
             </div>
           )}
 

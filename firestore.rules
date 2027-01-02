@@ -147,6 +147,26 @@ rules_version = '2';
 //   - status: string (required, enum: 'new', 'forwarded', 'closed'; must be 'new' on create)
 //   - createdAt: string (required, immutable, ISO 8601, <= 64 chars)
 //
+// Collection: artistProfiles
+// Document ID: {artistSlug} (lowercase alphanumeric + hyphens, pattern '^[a-z0-9][a-z0-9-]{0,99}$')
+// Workflow & Access:
+//   - Publicly curated artist monograph profiles for both recognized and non-recognized artists
+//     (contains ZERO private seller/buyer PII).
+//   - Publicly readable for the catalogue "En savoir plus sur l'artiste" modal and SSR /oeuvre/[id].
+//   - Creatable, updatable, and deletable ONLY by verified B2B admin (isB2BAdmin()).
+// Fields:
+//   - name: string (required, 1..120 chars) - Artist full display name
+//   - recognized: bool (required) - Whether the artist carries the recognized-artist badge
+//   - status: string (optional, 0..80 chars) - Artist life/career status
+//   - photo_url: string (optional, 0..300 chars; empty, '/api/media/...' without '..', or 'https?://.+') - Artist portrait photo URL
+//   - website: string (optional, 0..240 chars; empty or 'https?://.+') - Artist official website or gallery URL
+//   - catalog_ref: string (optional, 0..320 chars) - Canadian art directory / album references
+//   - recognition: string (optional, 0..2500 chars) - Reconnaissance officielle & institutionnelle
+//   - roots: string (optional, 0..2500 chars) - Lieux d'ancrage & rayonnement
+//   - exhibitions: string (optional, 0..2500 chars) - Expositions & carrière
+//   - approach: string (optional, 0..2500 chars) - Démarche artistique
+//   - updatedAt: string (required, ISO 8601, <= 64 chars)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -649,6 +669,46 @@ service cloud.firestore {
               get(/databases/$(database)/documents/artworks/$(data.artworkId)).data.prix_cad == data.askingPriceCad);
     }
 
+    function isValidArtistProfile(data, artistSlug) {
+      return artistSlug is string &&
+             artistSlug.size() >= 1 &&
+             artistSlug.size() <= 100 &&
+             artistSlug.matches('^[a-z0-9][a-z0-9-]{0,99}$') &&
+             hasOnlyAllowedFields(data, [
+               'name',
+               'recognized',
+               'status',
+               'photo_url',
+               'website',
+               'catalog_ref',
+               'recognition',
+               'roots',
+               'exhibitions',
+               'approach',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'name',
+               'recognized',
+               'updatedAt'
+             ]) &&
+             validStringLength(data.name, 1, 120) &&
+             data.recognized is bool &&
+             isValidOptionalString(data, 'status', 0, 80) &&
+             (!('photo_url' in data) || isValidArtistPhotoUrl(data.photo_url)) &&
+             (!('website' in data) ||
+              (data.website is string &&
+               data.website.size() <= 240 &&
+               (data.website.size() == 0 ||
+                data.website.matches('^https?://.+')))) &&
+             isValidOptionalString(data, 'catalog_ref', 0, 320) &&
+             isValidOptionalString(data, 'recognition', 0, 2500) &&
+             isValidOptionalString(data, 'roots', 0, 2500) &&
+             isValidOptionalString(data, 'exhibitions', 0, 2500) &&
+             isValidOptionalString(data, 'approach', 0, 2500) &&
+             isValidDateString(data.updatedAt);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -754,6 +814,19 @@ service cloud.firestore {
                        uidNotModified('buyerUid') &&
                        areImmutableFieldsUnchanged(['buyerUid', 'artworkId', 'createdAt', 'transferConsent']) &&
                        isValidBuyerOffer(request.resource.data);
+
+      allow delete: if isB2BAdmin();
+    }
+
+    // Publicly curated artist monograph profiles (contains ZERO private seller/buyer PII).
+    match /artistProfiles/{artistSlug} {
+      allow read: if true;
+
+      allow create: if isB2BAdmin() &&
+                       isValidArtistProfile(request.resource.data, artistSlug);
+
+      allow update: if isB2BAdmin() &&
+                       isValidArtistProfile(request.resource.data, artistSlug);
 
       allow delete: if isB2BAdmin();
     }

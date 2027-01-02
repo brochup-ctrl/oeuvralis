@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import firebaseConfig from "@/lib/firebase-applet-config.json";
-import { Artwork, getArtworkImageSrc } from "@/lib/types";
+import { ArtistProfile, Artwork, getArtworkImageSrc, normalizeArtistSlug } from "@/lib/types";
 import ArtworkDetailClient from "@/components/ArtworkDetailClient";
 
 const PORTAL_BASE = (
@@ -188,6 +188,36 @@ async function fetchPublicArtwork(id: string): Promise<Artwork | null> {
   return SHOWCASE_FALLBACK[id] || null;
 }
 
+async function fetchPublicArtistProfile(artistName: string): Promise<ArtistProfile | null> {
+  const slug = normalizeArtistSlug(artistName);
+  if (!slug) return null;
+  try {
+    const projectId = firebaseConfig.projectId;
+    const dbId = firebaseConfig.firestoreDatabaseId || "oeuvralis-db";
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(dbId)}/documents/artistProfiles/${encodeURIComponent(slug)}`;
+    const res = await fetch(url, { cache: "no-store" });
+    if (!res.ok) return null;
+    const doc = await res.json();
+    const f = doc?.fields || {};
+    return {
+      id: slug,
+      name: String(readFsVal(f.name) || artistName),
+      recognized: Boolean(readFsVal(f.recognized)),
+      status: readFsVal(f.status) ? String(readFsVal(f.status)) : undefined,
+      photo_url: readFsVal(f.photo_url) ? String(readFsVal(f.photo_url)) : undefined,
+      website: readFsVal(f.website) ? String(readFsVal(f.website)) : undefined,
+      catalog_ref: readFsVal(f.catalog_ref) ? String(readFsVal(f.catalog_ref)) : undefined,
+      recognition: readFsVal(f.recognition) ? String(readFsVal(f.recognition)) : undefined,
+      roots: readFsVal(f.roots) ? String(readFsVal(f.roots)) : undefined,
+      exhibitions: readFsVal(f.exhibitions) ? String(readFsVal(f.exhibitions)) : undefined,
+      approach: readFsVal(f.approach) ? String(readFsVal(f.approach)) : undefined,
+      updatedAt: String(readFsVal(f.updatedAt) || ""),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function generateMetadata({
   params,
 }: {
@@ -236,5 +266,6 @@ export default async function ArtworkSharePage({
   if (!artwork) {
     notFound();
   }
-  return <ArtworkDetailClient artwork={artwork} />;
+  const artistProfile = await fetchPublicArtistProfile(artwork.artiste);
+  return <ArtworkDetailClient artwork={artwork} artistProfile={artistProfile} />;
 }

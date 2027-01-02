@@ -12,15 +12,16 @@ import {
   UserRound,
 } from "lucide-react";
 import { formatCAD } from "@/lib/i18n";
-import { Artwork, getArtworkGallery, hasArtistProfile } from "@/lib/types";
+import { ArtistProfile, Artwork, getArtworkGallery, hasArtistProfile } from "@/lib/types";
 import EscrowDialog from "./EscrowDialog";
 import ArtistProfileDialog from "./ArtistProfileDialog";
 
 interface ArtworkDetailClientProps {
   artwork: Artwork;
+  artistProfile?: ArtistProfile | null;
 }
 
-export default function ArtworkDetailClient({ artwork }: ArtworkDetailClientProps) {
+export default function ArtworkDetailClient({ artwork, artistProfile }: ArtworkDetailClientProps) {
   const gallery = getArtworkGallery(artwork);
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
   const [copied, setCopied] = useState(false);
@@ -107,7 +108,7 @@ export default function ArtworkDetailClient({ artwork }: ArtworkDetailClientProp
                 <h1 className="mt-1 font-serif-display text-4xl italic leading-tight text-[var(--ink)]">
                   {artwork.titre}
                 </h1>
-                {hasArtistProfile(artwork) && (
+                {hasArtistProfile(artwork, artistProfile) && (
                   <button
                     type="button"
                     onClick={() => setArtistProfileOpen(true)}
@@ -244,6 +245,7 @@ export default function ArtworkDetailClient({ artwork }: ArtworkDetailClientProp
       <ArtistProfileDialog
         lang="fr"
         artwork={artistProfileOpen ? artwork : null}
+        artistProfile={artistProfile}
         onClose={() => setArtistProfileOpen(false)}
       />
     </div>

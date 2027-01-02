@@ -34,6 +34,7 @@ import {
   signOutUser,
 } from "@/lib/firebase";
 import {
+  ArtistProfile,
   Artwork,
   ArtworkSaleDraft,
   B2BInventoryItem,
@@ -42,6 +43,7 @@ import {
   getArtworkGallery,
   getArtworkImageSrc,
   hasArtistProfile,
+  normalizeArtistSlug,
 } from "@/lib/types";
 import WallSimulator from "./WallSimulator";
 import B2BModule from "./B2BModule";
@@ -177,6 +179,7 @@ export default function OeuvralisPortal() {
 
   const [copiedShareId, setCopiedShareId] = useState<string | null>(null);
   const [artistProfileArtwork, setArtistProfileArtwork] = useState<Artwork | null>(null);
+  const [artistProfilesMap, setArtistProfilesMap] = useState<Record<string, ArtistProfile>>({});
 
   const loi25DialogRef = useRef<HTMLDialogElement | null>(null);
   const howItWorksDialogRef = useRef<HTMLDialogElement | null>(null);
@@ -232,9 +235,23 @@ export default function OeuvralisPortal() {
         }
       }
     );
+    const unsubProfiles = onSnapshot(
+      collection(db, "artistProfiles"),
+      (snap) => {
+        const nextMap: Record<string, ArtistProfile> = {};
+        snap.docs.forEach((d) => {
+          nextMap[d.id] = { id: d.id, ...(d.data() as Omit<ArtistProfile, "id">) };
+        });
+        setArtistProfilesMap(nextMap);
+      },
+      () => {
+        // Ignore until artistProfiles rules are active
+      }
+    );
     return () => {
       unsubAuth();
       unsubArt();
+      unsubProfiles();
     };
   }, []);
 
@@ -685,7 +702,7 @@ export default function OeuvralisPortal() {
                               {lang === "fr" ? "Œuvre vendue sans cadre" : "Sold unframed"}
                             </p>
                           ) : null}
-                          {hasArtistProfile(art) && (
+                          {hasArtistProfile(art, artistProfilesMap[normalizeArtistSlug(art.artiste)]) && (
                             <button
                               type="button"
                               onClick={() => setArtistProfileArtwork(art)}
@@ -855,7 +872,10 @@ export default function OeuvralisPortal() {
                     >
                       {quickViewArtwork.titre}
                     </h1>
-                    {hasArtistProfile(quickViewArtwork) && (
+                    {hasArtistProfile(
+                      quickViewArtwork,
+                      artistProfilesMap[normalizeArtistSlug(quickViewArtwork.artiste)]
+                    ) && (
                       <button
                         type="button"
                         onClick={() => {
@@ -1207,6 +1227,11 @@ export default function OeuvralisPortal() {
       <ArtistProfileDialog
         lang={lang}
         artwork={artistProfileArtwork}
+        artistProfile={
+          artistProfileArtwork
+            ? artistProfilesMap[normalizeArtistSlug(artistProfileArtwork.artiste)] || null
+            : null
+        }
         onClose={() => setArtistProfileArtwork(null)}
       />
     </div>

@@ -34,6 +34,7 @@ import {
   Sparkles,
   Tag,
   Upload,
+  UserRound,
   Wand2,
   XCircle,
 } from "lucide-react";
@@ -55,6 +56,7 @@ import {
   getArtworkImageSrc,
 } from "@/lib/types";
 import AdminSellerPanel from "./AdminSellerPanel";
+import AdminArtistProfiles from "./AdminArtistProfiles";
 import ArtworkAnalyzer from "./ArtworkAnalyzer";
 
 const AUTHORIZED_ADMIN_EMAIL = "brochu.p@gmail.com";
@@ -112,7 +114,8 @@ async function uploadImageToGcs(dataUrlOrUrl: string, filename: string): Promise
 export default function AdminModule({ lang, user, onAddToB2B, onPrefillSale }: AdminModuleProps) {
   const uid = useId();
   const isFr = lang === "fr";
-  const [adminSection, setAdminSection] = useState<"studio" | "analyzer">("studio");
+  const [adminSection, setAdminSection] = useState<"studio" | "artists" | "analyzer">("studio");
+  const [artistProfileTargetName, setArtistProfileTargetName] = useState<string | null>(null);
 
   const isAuthorized = Boolean(
     user && user.email && user.email.toLowerCase() === AUTHORIZED_ADMIN_EMAIL
@@ -1170,7 +1173,7 @@ export default function AdminModule({ lang, user, onAddToB2B, onPrefillSale }: A
         </div>
       </div>
 
-      {/* Admin Sub-Navigation: Studio vs Analyse IA (Admin-only) */}
+      {/* Admin Sub-Navigation: Studio vs Profils d'artistes vs Analyse IA (Admin-only) */}
       <div className="flex flex-wrap gap-2 border-b border-[var(--border)] pb-3">
         <button
           type="button"
@@ -1186,6 +1189,18 @@ export default function AdminModule({ lang, user, onAddToB2B, onPrefillSale }: A
         </button>
         <button
           type="button"
+          onClick={() => setAdminSection("artists")}
+          className={`inline-flex min-h-[40px] items-center gap-2 border px-4 text-xs font-semibold uppercase tracking-[0.12em] transition ${
+            adminSection === "artists"
+              ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--bg)]"
+              : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--ink)]"
+          }`}
+        >
+          <UserRound className="h-3.5 w-3.5" aria-hidden="true" />
+          {isFr ? "Profils d'artistes" : "Artist Profiles"}
+        </button>
+        <button
+          type="button"
           onClick={() => setAdminSection("analyzer")}
           className={`inline-flex min-h-[40px] items-center gap-2 border px-4 text-xs font-semibold uppercase tracking-[0.12em] transition ${
             adminSection === "analyzer"
@@ -1198,7 +1213,13 @@ export default function AdminModule({ lang, user, onAddToB2B, onPrefillSale }: A
         </button>
       </div>
 
-      {adminSection === "analyzer" ? (
+      {adminSection === "artists" ? (
+        <AdminArtistProfiles
+          lang={lang}
+          artworks={[...pendingArtworks, ...liveArtworks, ...soldArtworks]}
+          initialArtistName={artistProfileTargetName}
+        />
+      ) : adminSection === "analyzer" ? (
         <ArtworkAnalyzer
           lang={lang}
           onAddToB2B={onAddToB2B ?? (() => {})}
@@ -1496,146 +1517,21 @@ export default function AdminModule({ lang, user, onAddToB2B, onPrefillSale }: A
                   placeholder="Provenance"
                   className="min-h-[38px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
                 />
-                {/* Recognized Artist Profile Editor */}
-                <div className="space-y-2.5 border border-[var(--border-strong)] bg-[var(--surface-subtle)] p-3">
-                  <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-semibold text-[var(--ink)]">
-                    <span className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={editArtistRecognized}
-                        onChange={(e) => setEditArtistRecognized(e.target.checked)}
-                        className="h-4 w-4 accent-[var(--accent)]"
-                      />
-                      <span>Artiste reconnu(e) — Fiche « En savoir plus sur l&apos;artiste »</span>
-                    </span>
-                    <BadgeCheck className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-                  </label>
-
-                  {editArtistRecognized && (
-                    <div className="space-y-2.5 border-t border-[var(--border)] pt-2.5">
-                      {/* Artist Photo Upload + Preview */}
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden border border-[var(--border-strong)] bg-[var(--surface)]">
-                          {editArtistPhotoUrl ? (
-                            /* eslint-disable-next-line @next/next/no-img-element */
-                            <img src={editArtistPhotoUrl} alt={editArtist || "Artiste"} className="h-full w-full object-cover" />
-                          ) : (
-                            <ImageIcon className="h-5 w-5 text-[var(--ink-muted)]" aria-hidden="true" />
-                          )}
-                        </div>
-                        <div className="flex-1 space-y-1.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <label className="inline-flex min-h-[32px] cursor-pointer items-center gap-1.5 border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 text-[11px] font-semibold text-[var(--ink)] hover:border-[var(--accent)]">
-                              <Upload className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
-                              {uploadingArtistPhoto ? "Envoi…" : "Photo de l'artiste"}
-                              <input
-                                type="file"
-                                accept="image/*"
-                                disabled={uploadingArtistPhoto}
-                                className="sr-only"
-                                onChange={(e) => handleUploadArtistPhoto(e.target.files?.[0] || null)}
-                              />
-                            </label>
-                            {editArtistPhotoUrl && (
-                              <button
-                                type="button"
-                                onClick={() => setEditArtistPhotoUrl("")}
-                                className="text-[10px] font-semibold text-red-600 hover:underline"
-                              >
-                                Retirer
-                              </button>
-                            )}
-                          </div>
-                          <input
-                            type="url"
-                            value={editArtistPhotoUrl}
-                            onChange={(e) => setEditArtistPhotoUrl(e.target.value)}
-                            placeholder="Ou coller l'URL de la photo (https://...)"
-                            className="min-h-[32px] w-full border border-[var(--border)] bg-[var(--surface-elevated)] px-2 text-[11px] text-[var(--ink)]"
-                          />
-                        </div>
-                      </div>
-
-                      <input
-                        type="url"
-                        value={editArtistWebsite}
-                        onChange={(e) => setEditArtistWebsite(e.target.value)}
-                        placeholder="Site Web sur l'artiste / galerie / musée (https://...)"
-                        className="min-h-[36px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
-                      />
-                      <input
-                        type="text"
-                        value={editArtistStatus}
-                        onChange={(e) => setEditArtistStatus(e.target.value)}
-                        placeholder="Statut artiste (ex. Vivante, Décédée 1925–2016)"
-                        className="min-h-[36px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
-                      />
-                      <input
-                        type="text"
-                        value={editArtistCatalogRef}
-                        onChange={(e) => setEditArtistCatalogRef(e.target.value)}
-                        placeholder="Répertoire canadien (Guide Vallée, RCIP/CHIN, MacDonald, MNBAQ…)"
-                        className="min-h-[36px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
-                      />
-
-                      <div className="space-y-1">
-                        <label htmlFor={`${uid}-art-rec`} className="block text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--accent)]">
-                          Reconnaissance officielle &amp; institutionnelle
-                        </label>
-                        <textarea
-                          id={`${uid}-art-rec`}
-                          rows={2}
-                          value={editArtistRecognition}
-                          onChange={(e) => setEditArtistRecognition(e.target.value)}
-                          placeholder="Prix, bourses, collections muséales (MNBAQ, MBAC), académies, répertoires..."
-                          className="w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-2 text-xs text-[var(--ink)]"
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <label htmlFor={`${uid}-art-roots`} className="block text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--accent)]">
-                          Lieux d&apos;ancrage &amp; rayonnement
-                        </label>
-                        <textarea
-                          id={`${uid}-art-roots`}
-                          rows={2}
-                          value={editArtistRoots}
-                          onChange={(e) => setEditArtistRoots(e.target.value)}
-                          placeholder="Régions d'attache (Québec, Charlevoix, Montréal…), ateliers, rayonnement international..."
-                          className="w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-2 text-xs text-[var(--ink)]"
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <label htmlFor={`${uid}-art-exhib`} className="block text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--accent)]">
-                          Expositions &amp; carrière
-                        </label>
-                        <textarea
-                          id={`${uid}-art-exhib`}
-                          rows={2}
-                          value={editArtistExhibitions}
-                          onChange={(e) => setEditArtistExhibitions(e.target.value)}
-                          placeholder="Expositions solos et collectives marquantes, galeries représentantes, jalons de carrière..."
-                          className="w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-2 text-xs text-[var(--ink)]"
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <label htmlFor={`${uid}-art-approach`} className="block text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--accent)]">
-                          Démarche
-                        </label>
-                        <textarea
-                          id={`${uid}-art-approach`}
-                          rows={2}
-                          value={editArtistApproach}
-                          onChange={(e) => setEditArtistApproach(e.target.value)}
-                          placeholder="Démarche artistique, thèmes privilégiés, technique, palette et signature stylistique..."
-                          className="w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-2 text-xs text-[var(--ink)]"
-                        />
-                      </div>
-                    </div>
-                  )}
-                </div>
+                {/* Shortcut to dedicated Artist Profiles section */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setArtistProfileTargetName(editArtist.trim() || selectedArtwork?.artiste || null);
+                    setAdminSection("artists");
+                  }}
+                  className="flex min-h-[36px] w-full items-center justify-between gap-2 border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-left text-[11px] font-medium text-[var(--ink-secondary)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <UserRound className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+                    Gérer le profil complet de l&apos;artiste (photo, site Web, 4 sections)
+                  </span>
+                  <span className="font-semibold text-[var(--accent)]">Profils d&apos;artistes →</span>
+                </button>
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
                     <label htmlFor={`${uid}-adm-price`} className="block text-[10px] font-semibold uppercase text-[var(--ink-muted)]">
