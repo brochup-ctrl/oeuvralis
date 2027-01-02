@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Oeuvralis — Place de marché québécoise d'œuvres d'art propulsée par l'IA",
+  title: "Oeuvralis — Place de marché québécoise d'œuvres d'art",
   description:
-    "Découvrez, analysez par IA et simulez en 3D sur votre mur des œuvres d'art du marché secondaire québécois. Entiercement sécurisé, conformité Loi 25 et module B2B pour notaires, liquidateurs et assureurs.",
+    "Découvrez et simulez en 3D sur votre mur des œuvres d'art du marché secondaire québécois. Fiches vérifiées, mise en relation directe, conformité Loi 25 et module B2B pour notaires, liquidateurs et assureurs.",
 };
 
 export default function RootLayout({

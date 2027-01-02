@@ -46,14 +46,24 @@ import {
   signInWithGoogle,
   signOutUser,
 } from "@/lib/firebase";
-import { AnalysisResult, Artwork, Lang, getArtworkImageSrc } from "@/lib/types";
+import {
+  AnalysisResult,
+  Artwork,
+  ArtworkSaleDraft,
+  B2BInventoryItem,
+  Lang,
+  getArtworkImageSrc,
+} from "@/lib/types";
 import AdminSellerPanel from "./AdminSellerPanel";
+import ArtworkAnalyzer from "./ArtworkAnalyzer";
 
 const AUTHORIZED_ADMIN_EMAIL = "brochu.p@gmail.com";
 
 interface AdminModuleProps {
   lang: Lang;
   user: User | null;
+  onAddToB2B?: (item: B2BInventoryItem) => void;
+  onPrefillSale?: (draft: ArtworkSaleDraft) => void;
 }
 
 interface ArtistCandidate {
@@ -99,9 +109,10 @@ async function uploadImageToGcs(dataUrlOrUrl: string, filename: string): Promise
   return String(url);
 }
 
-export default function AdminModule({ lang, user }: AdminModuleProps) {
+export default function AdminModule({ lang, user, onAddToB2B, onPrefillSale }: AdminModuleProps) {
   const uid = useId();
   const isFr = lang === "fr";
+  const [adminSection, setAdminSection] = useState<"studio" | "analyzer">("studio");
 
   const isAuthorized = Boolean(
     user && user.email && user.email.toLowerCase() === AUTHORIZED_ADMIN_EMAIL
@@ -1119,6 +1130,42 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
         </div>
       </div>
 
+      {/* Admin Sub-Navigation: Studio vs Analyse IA (Admin-only) */}
+      <div className="flex flex-wrap gap-2 border-b border-[var(--border)] pb-3">
+        <button
+          type="button"
+          onClick={() => setAdminSection("studio")}
+          className={`inline-flex min-h-[40px] items-center gap-2 border px-4 text-xs font-semibold uppercase tracking-[0.12em] transition ${
+            adminSection === "studio"
+              ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--bg)]"
+              : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--ink)]"
+          }`}
+        >
+          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+          {isFr ? "Studio Admin, Validation & Fiches" : "Admin Studio, Moderation & Listings"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setAdminSection("analyzer")}
+          className={`inline-flex min-h-[40px] items-center gap-2 border px-4 text-xs font-semibold uppercase tracking-[0.12em] transition ${
+            adminSection === "analyzer"
+              ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--bg)]"
+              : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--ink)]"
+          }`}
+        >
+          <ScanSearch className="h-3.5 w-3.5" aria-hidden="true" />
+          {isFr ? "Analyse IA (Gemini Vision)" : "AI Analyzer (Gemini Vision)"}
+        </button>
+      </div>
+
+      {adminSection === "analyzer" ? (
+        <ArtworkAnalyzer
+          lang={lang}
+          onAddToB2B={onAddToB2B ?? (() => {})}
+          onPrefillSale={onPrefillSale ?? (() => {})}
+        />
+      ) : (
+      <>
       {statusMsg && (
         <p role="status" aria-live="polite" className="border-l-2 border-emerald-600 bg-emerald-600/10 px-4 py-3 text-xs text-emerald-800 dark:text-emerald-300">
           {statusMsg}
@@ -2267,6 +2314,8 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
           />
         </div>
       </div>
+      </>
+      )}
     </section>
   );
 }

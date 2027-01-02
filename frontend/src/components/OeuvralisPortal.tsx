@@ -16,7 +16,6 @@ import {
   LogOut,
   Moon,
   PlusCircle,
-  ScanSearch,
   Search,
   Share2,
   ShieldCheck,
@@ -45,7 +44,6 @@ import {
   hasArtistProfile,
 } from "@/lib/types";
 import WallSimulator from "./WallSimulator";
-import ArtworkAnalyzer from "./ArtworkAnalyzer";
 import B2BModule from "./B2BModule";
 import AdminModule from "./AdminModule";
 import EscrowDialog from "./EscrowDialog";
@@ -291,7 +289,6 @@ export default function OeuvralisPortal() {
   const navItems: { id: PortalTab; label: string; icon: React.ReactNode }[] = [
     { id: "catalogue", label: t.nav.catalogue, icon: <Store className="h-3.5 w-3.5" aria-hidden="true" /> },
     { id: "simulator", label: t.nav.simulator, icon: <Frame className="h-3.5 w-3.5" aria-hidden="true" /> },
-    { id: "analyzer", label: t.nav.analyzer, icon: <ScanSearch className="h-3.5 w-3.5" aria-hidden="true" /> },
     {
       id: "b2b",
       label: t.nav.b2b,
@@ -457,10 +454,10 @@ export default function OeuvralisPortal() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => switchTab("analyzer")}
+                    onClick={() => setSubmitOpen(true)}
                     className="inline-flex min-h-[48px] items-center gap-2 border border-[var(--border-strong)] bg-transparent px-6 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--ink)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
                   >
-                    <ScanSearch className="h-4 w-4" aria-hidden="true" />
+                    <PlusCircle className="h-4 w-4" aria-hidden="true" />
                     {t.hero.ctaAnalyzer}
                   </button>
                 </div>
@@ -752,17 +749,6 @@ export default function OeuvralisPortal() {
           />
         )}
 
-        {activeTab === "analyzer" && (
-          <ArtworkAnalyzer
-            lang={lang}
-            onAddToB2B={handleAddB2BItem}
-            onPrefillSale={(draft) => {
-              setSaleDraft(draft);
-              setSubmitOpen(true);
-            }}
-          />
-        )}
-
         {activeTab === "b2b" && (
           <B2BModule
             lang={lang}
@@ -774,7 +760,15 @@ export default function OeuvralisPortal() {
         )}
 
         {activeTab === "admin" && (
-          <AdminModule lang={lang} user={user} />
+          <AdminModule
+            lang={lang}
+            user={user}
+            onAddToB2B={handleAddB2BItem}
+            onPrefillSale={(draft) => {
+              setSaleDraft(draft);
+              setSubmitOpen(true);
+            }}
+          />
         )}
       </main>
 
@@ -1134,8 +1128,8 @@ export default function OeuvralisPortal() {
             </p>
             <p>
               {lang === "fr"
-                ? "L'analyse IA est un outil préliminaire d'aide à l'évaluation et ne remplace pas un certificat officiel d'authenticité. Chaque œuvre vendue bénéficie d'une description transparente (provenance, état, références canadiennes) et d'un délai d'inspection de 48 heures à la réception pour vérifier la conformité physique avec la fiche."
-                : "AI analysis is a preliminary appraisal aid and does not replace an official certificate of authenticity. Every sale includes transparent provenance/condition details and a 48-hour inspection window upon delivery."}
+                ? "Les descriptions, provenances et références présentées sur la plateforme sont préparées avec soin à titre informatif et ne remplacent pas un certificat officiel d'authenticité. Chaque œuvre bénéficie d'une fiche transparente (provenance, état, références canadiennes) et d'une mise en relation directe entre vendeur et acquéreur."
+                : "Descriptions, provenance notes, and directory references on the platform are prepared carefully for informational purposes and do not replace an official certificate of authenticity. Every work includes transparent details and direct buyer-seller introductions."}
             </p>
           </div>
 

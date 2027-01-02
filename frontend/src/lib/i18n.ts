@@ -12,10 +12,10 @@ export const dictionary = {
     hero: {
       title: "L'art québécois, évalué avec rigueur et visualisé sur votre mur.",
       subtitle:
-        "Place de marché bilingue propulsée par Gemini Vision : indice de confiance transparent, simulateur mural 3D protégé contre la copie, entiercement sécurisé et dossiers d'inventaire pour successions.",
+        "Place de marché bilingue dédiée à la revente d'œuvres d'art au Québec : fiches vérifiées, simulateur mural 3D protégé contre la copie, mise en relation directe et dossiers d'inventaire pour successions.",
       ctaCatalogue: "Explorer le catalogue",
       ctaSimulator: "Essayer le simulateur 3D",
-      ctaAnalyzer: "Analyser une œuvre",
+      ctaAnalyzer: "Vendre une œuvre",
     },
     catalogue: {
       heading: "Œuvres sélectionnées au Québec",
@@ -158,13 +158,13 @@ export const dictionary = {
     },
     footer: {
       loi25Btn: "Politique de confidentialité & Loi 25",
-      rights: "Oeuvralis Québec — Plateforme de revente d'œuvres d'art assistée par IA.",
-      modalTitle: "Conformité Québec — Loi 25 & Éthique IA",
+      rights: "Oeuvralis Québec — Place de marché pour la revente d'œuvres d'art.",
+      modalTitle: "Conformité Québec — Loi 25 & Transparence",
       modalPoints: [
         "Consentement explicite requis avant tout téléversement de photo de votre domicile dans le simulateur mural 3D.",
         "Purge automatique en mémoire vive des photos de pièces dès la génération de l'aperçu (aucune conservation permanente sans accord).",
         "Protection anti-fraude : chaque aperçu téléchargeable est généré côté serveur avec filigrane diagonal irréversible SIMULATION et métadonnées EXIF/XMP.",
-        "Transparence IA : l'analyse Gemini Vision fournit un indice de confiance et un rapport préliminaire qui ne remplacent jamais un certificat légal d'authenticité.",
+        "Vérification & transparence : les descriptions, provenances et références canadiennes présentées sur les fiches sont préparées avec soin et ne remplacent jamais un certificat légal d'authenticité.",
       ],
     },
   },
@@ -179,10 +179,10 @@ export const dictionary = {
     hero: {
       title: "Quebec fine art, rigorously evaluated and previewed on your wall.",
       subtitle:
-        "Bilingual marketplace powered by Gemini Vision: transparent AI confidence index, tamper-proof 3D wall simulator, protected escrow checkout, and timestamped estate inventory dossiers.",
+        "Bilingual marketplace for fine art resale in Quebec: verified listings, tamper-proof 3D wall simulator, direct buyer-seller introductions, and estate inventory dossiers.",
       ctaCatalogue: "Explore Catalogue",
       ctaSimulator: "Launch 3D Simulator",
-      ctaAnalyzer: "Analyze an Artwork",
+      ctaAnalyzer: "Sell an Artwork",
     },
     catalogue: {
       heading: "Curated Works from Quebec",
@@ -325,13 +325,13 @@ export const dictionary = {
     },
     footer: {
       loi25Btn: "Privacy Policy & Law 25",
-      rights: "Oeuvralis Quebec — AI-assisted fine art secondary marketplace.",
-      modalTitle: "Quebec Law 25 Compliance & AI Ethics",
+      rights: "Oeuvralis Quebec — Curated fine art secondary marketplace.",
+      modalTitle: "Quebec Law 25 Compliance & Transparency",
       modalPoints: [
         "Explicit user consent is required before uploading any photo of your home into the 3D Wall Simulator.",
         "Automatic in-memory purge of room photos immediately after server-side rendering (no permanent storage without consent).",
         "Anti-fraud protection: every downloadable preview is rendered server-side with an irreversible SIMULATION watermark and EXIF/XMP tags.",
-        "AI transparency: Gemini Vision provides a confidence index and preliminary condition report that never replaces a legal certificate of authenticity.",
+        "Verification & transparency: artwork descriptions, provenance notes, and Canadian directory references are prepared with care and never replace a legal certificate of authenticity.",
       ],
     },
   },
