@@ -72,7 +72,7 @@ export default function SubmitArtworkDialog({
   const [error, setError] = useState("");
   const [externalAuthUrl, setExternalAuthUrl] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState("");
-  const [adminDirectPublish, setAdminDirectPublish] = useState(true);
+  const [adminDirectPublish, setAdminDirectPublish] = useState(false);
   const isAdminUser = Boolean(
     auth.currentUser?.email &&
       auth.currentUser.email.toLowerCase() === "brochu.p@gmail.com"
@@ -285,11 +285,11 @@ export default function SubmitArtworkDialog({
       setSuccessMsg(
         publishDirectly
           ? isFr
-            ? `« ${created.titre} » est maintenant publiée en direct au catalogue public (les œuvres vitrines fictives sont automatiquement masquées).`
-            : `"${created.titre}" is now live in the public catalogue (fictitious showcase works are automatically hidden).`
+            ? `« ${created.titre} » est maintenant publiée au catalogue public à la suite des autres œuvres.`
+            : `"${created.titre}" is now live in the public catalogue alongside the other works.`
           : isFr
-            ? `Votre demande pour « ${created.titre} » a été transmise à l'administrateur Oeuvralis (en attente de validation). Nous vous contacterons par courriel ou téléphone pour confirmer l'authentification, les détails et les modalités avant la publication.`
-            : `Your submission for "${created.titre}" has been sent to the Oeuvralis administrator for review. We will contact you by email or phone to confirm authentication and details before listing.`
+            ? `Votre demande pour « ${created.titre} » a été transmise à la section de pré-validation (Admin) d'Oeuvralis. Nous communiquerons avec vous pour confirmer l'authentification, les détails et le règlement avant la publication.`
+            : `Your submission for "${created.titre}" has been sent to Oeuvralis pre-validation (Admin). We will contact you to confirm authentication, details, and payment before publication.`
       );
 
       setArtiste("");

@@ -211,18 +211,15 @@ export default function OeuvralisPortal() {
       q,
       (snap) => {
         const remote = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Artwork, "id">) }));
-        if (remote.length > 0) {
-          remote.sort((a, b) => {
-            const aSold = a.status === "sold" ? 1 : 0;
-            const bSold = b.status === "sold" ? 1 : 0;
-            if (aSold !== bSold) return aSold - bSold;
-            return (b.createdAt || "").localeCompare(a.createdAt || "");
-          });
-          setArtworks(remote);
-          setSelectedArtwork((prev) => (remote.some((r) => r.id === prev.id) ? prev : remote[0]));
-        } else {
-          setArtworks(CURATED_ARTWORKS);
-        }
+        remote.sort((a, b) => {
+          const aSold = a.status === "sold" ? 1 : 0;
+          const bSold = b.status === "sold" ? 1 : 0;
+          if (aSold !== bSold) return aSold - bSold;
+          return (a.createdAt || "").localeCompare(b.createdAt || "");
+        });
+        const merged = [...CURATED_ARTWORKS, ...remote];
+        setArtworks(merged);
+        setSelectedArtwork((prev) => (merged.some((r) => r.id === prev.id) ? prev : merged[0]));
       },
       (err) => {
         try {
@@ -1139,7 +1136,7 @@ export default function OeuvralisPortal() {
         }}
         onSubmitted={(created, isPendingReview) => {
           if (!isPendingReview) {
-            setArtworks((prev) => [created, ...prev.filter((a) => a.id !== created.id)]);
+            setArtworks((prev) => [...prev.filter((a) => a.id !== created.id), created]);
           }
         }}
       />
