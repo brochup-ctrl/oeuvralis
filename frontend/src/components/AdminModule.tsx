@@ -240,6 +240,49 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
     );
   };
 
+  const [copiedShareLink, setCopiedShareLink] = useState(false);
+
+  const startNextFamilyArtwork = () => {
+    // Keeps editRegion, editProvenance, editCategory, and editHasFrame intact for fast batch entry!
+    setCreatingNew(true);
+    setSelectedArtworkId(null);
+    setEditArtist("");
+    setEditArtistStatus("");
+    setEditArtistWebsite("");
+    setEditArtistCatalogRef("");
+    setEditTitle("");
+    setEditMedium("");
+    setEditDims("");
+    setEditPrice("");
+    setLocalUploadFile(null);
+    setSourcePreviewUrl(null);
+    setResultDataUrl(null);
+    setStagedCanvasDataUrl(null);
+    setStagedFramedDataUrl(null);
+    setVisionResult(null);
+    setResearchResult(null);
+    setErrorMsg("");
+    setStatusMsg(
+      `Prêt pour l'œuvre suivante (région « ${editRegion} » et provenance « ${editProvenance} » conservées).`
+    );
+  };
+
+  const handleCopyShareLink = async (artworkId: string) => {
+    try {
+      const origin =
+        typeof window !== "undefined" ? window.location.origin : "https://oeuvralis-quebec.cloud.run";
+      const url = `${origin}/oeuvre/${artworkId}`;
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(url);
+        setCopiedShareLink(true);
+        setStatusMsg(`Lien de partage copié : ${url}`);
+        setTimeout(() => setCopiedShareLink(false), 2500);
+      }
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
   // Sync studio inputs whenever user picks an existing artwork from the queue
   useEffect(() => {
     if (!selectedArtwork) return;
@@ -744,6 +787,15 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
             <PlusCircle className="h-4 w-4" aria-hidden="true" />
             {isFr ? "+ Nouvelle œuvre" : "+ New Artwork"}
           </button>
+          <button
+            type="button"
+            onClick={startNextFamilyArtwork}
+            title="Réinitialise le formulaire pour l'œuvre suivante tout en conservant votre région et provenance familiale"
+            className="inline-flex min-h-[44px] items-center gap-2 border border-[var(--accent)] bg-[var(--accent-soft)] px-3.5 py-2 text-xs font-semibold uppercase tracking-[0.1em] text-[var(--accent)] transition hover:bg-[var(--accent)] hover:text-white"
+          >
+            <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+            {isFr ? "Œuvre suivante (même provenance)" : "Next Work (Keep Provenance)"}
+          </button>
           <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 border border-[var(--ink)] bg-[var(--ink)] px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--bg)] transition hover:bg-[var(--accent)] hover:border-[var(--accent)] hover:text-white">
             <Upload className="h-4 w-4" aria-hidden="true" />
             {isFr ? "Charger une photo locale" : "Load Local Photo"}
@@ -862,7 +914,7 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
           {/* FULL EDITOR / CREATE NEW ARTWORK CARD */}
           {(creatingNew || selectedArtwork) && (
             <div className="border border-[var(--border-strong)] bg-[var(--surface)] p-5 space-y-3.5">
-              <div className="border-b border-[var(--border)] pb-2.5">
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2.5">
                 <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
                   {creatingNew
                     ? "Nouvelle œuvre (Publication directe Admin)"
@@ -872,6 +924,16 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
                         ? "Œuvre marquée VENDUE"
                         : "Œuvre publiée — Édition complète"}
                 </p>
+                {selectedArtwork && (selectedArtwork.status === "available" || selectedArtwork.status === "sold") && (
+                  <button
+                    type="button"
+                    onClick={() => handleCopyShareLink(selectedArtwork.id)}
+                    className="inline-flex items-center gap-1 border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2 py-1 text-[10px] font-semibold text-[var(--ink)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                  >
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    {copiedShareLink ? "Copié !" : "Lien partage"}
+                  </button>
+                )}
               </div>
 
               {(selectedArtwork?.sellerEmail || selectedArtwork?.sellerPhone || selectedArtwork?.sellerNotes) && (

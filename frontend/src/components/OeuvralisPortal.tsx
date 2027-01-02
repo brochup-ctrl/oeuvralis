@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Building2,
+  Check,
   Eye,
   Frame,
   Globe,
@@ -17,6 +18,7 @@ import {
   PlusCircle,
   ScanSearch,
   Search,
+  Share2,
   ShieldCheck,
   Store,
   Sun,
@@ -171,7 +173,10 @@ export default function OeuvralisPortal() {
   const [category, setCategory] = useState<(typeof CATEGORY_KEYS)[number]>("all");
   const [query, setQuery] = useState<string>("");
 
+  const [copiedShareId, setCopiedShareId] = useState<string | null>(null);
+
   const loi25DialogRef = useRef<HTMLDialogElement | null>(null);
+  const howItWorksDialogRef = useRef<HTMLDialogElement | null>(null);
   const quickViewDialogRef = useRef<HTMLDialogElement | null>(null);
   const uid = useId();
 
@@ -785,14 +790,24 @@ export default function OeuvralisPortal() {
             <span aria-hidden="true">·</span>
             <p>{t.footer.rights}</p>
           </div>
-          <button
-            type="button"
-            onClick={() => loi25DialogRef.current?.showModal()}
-            className="inline-flex items-center gap-1.5 font-medium text-[var(--accent)] underline underline-offset-4 hover:text-[var(--accent-hover)]"
-          >
-            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-            {t.footer.loi25Btn}
-          </button>
+          <div className="flex flex-wrap items-center gap-5">
+            <button
+              type="button"
+              onClick={() => howItWorksDialogRef.current?.showModal()}
+              className="inline-flex items-center gap-1.5 font-medium text-[var(--ink-secondary)] underline underline-offset-4 hover:text-[var(--accent)]"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+              {lang === "fr" ? "Comment ça marche · Authenticité & Retours" : "How It Works · Authenticity & Returns"}
+            </button>
+            <button
+              type="button"
+              onClick={() => loi25DialogRef.current?.showModal()}
+              className="inline-flex items-center gap-1.5 font-medium text-[var(--accent)] underline underline-offset-4 hover:text-[var(--accent-hover)]"
+            >
+              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+              {t.footer.loi25Btn}
+            </button>
+          </div>
         </div>
       </footer>
 
@@ -953,14 +968,41 @@ export default function OeuvralisPortal() {
               </div>
 
               <div className="flex flex-col gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => handleTryOnWall(quickViewArtwork)}
-                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 border border-[var(--border-strong)] bg-transparent px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--ink)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
-                >
-                  <Frame className="h-4 w-4" aria-hidden="true" />
-                  {t.catalogue.tryOnWall}
-                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleTryOnWall(quickViewArtwork)}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 border border-[var(--border-strong)] bg-transparent px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                  >
+                    <Frame className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {t.catalogue.tryOnWall}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const url = `${window.location.origin}/oeuvre/${quickViewArtwork.id}`;
+                        if (navigator.clipboard) {
+                          await navigator.clipboard.writeText(url);
+                          setCopiedShareId(quickViewArtwork.id);
+                          setTimeout(() => setCopiedShareId(null), 2500);
+                        }
+                      } catch {
+                        // ignore clipboard errors
+                      }
+                    }}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 border border-[var(--border-strong)] bg-transparent px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                  >
+                    {copiedShareId === quickViewArtwork.id ? (
+                      <Check className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+                    ) : (
+                      <Share2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    )}
+                    {copiedShareId === quickViewArtwork.id
+                      ? lang === "fr" ? "Lien copié !" : "Copied!"
+                      : lang === "fr" ? "Copier le lien" : "Copy Link"}
+                  </button>
+                </div>
                 {quickViewArtwork.status === "sold" ? (
                   <div className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 border border-red-600/40 bg-red-600/10 px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-red-700">
                     <span className="h-2 w-2 rounded-full bg-red-600" aria-hidden="true" />
@@ -985,6 +1027,105 @@ export default function OeuvralisPortal() {
             </div>
           </div>
         )}
+      </dialog>
+
+      {/* Comment ça marche · Authenticité & Retours (Québec) Native <dialog> */}
+      <dialog
+        ref={howItWorksDialogRef}
+        aria-labelledby={`${uid}-hiw-title`}
+        style={{ maxWidth: "min(94vw, 720px)" }}
+      >
+        <div className="p-6 sm:p-8 space-y-5">
+          <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] pb-4">
+            <div>
+              <p className="gallery-eyebrow">
+                {lang === "fr" ? "Confiance & Transparence · Québec" : "Trust & Transparency · Quebec"}
+              </p>
+              <h1 id={`${uid}-hiw-title`} className="mt-1 text-2xl font-semibold text-[var(--ink)]">
+                {lang === "fr"
+                  ? "Comment ça marche · Authenticité & Retours"
+                  : "How It Works · Authenticity & Returns"}
+              </h1>
+            </div>
+            <button
+              type="button"
+              onClick={() => howItWorksDialogRef.current?.close()}
+              aria-label={t.escrow.closeBtn}
+              className="border border-[var(--border)] p-2 text-[var(--ink-muted)] hover:border-[var(--ink)] hover:text-[var(--ink)]"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 text-xs leading-relaxed">
+            <div className="border border-[var(--border)] bg-[var(--surface-elevated)] p-4 space-y-2">
+              <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
+                {lang === "fr" ? "1. Pour les acheteurs" : "1. For Buyers"}
+              </h2>
+              <ul className="list-disc pl-4 space-y-1.5 text-[var(--ink-secondary)]">
+                <li>
+                  {lang === "fr"
+                    ? "Chaque œuvre affiche la toile seule au catalogue, avec mention claire de l'encadrement et photo du cadre d'origine lorsque disponible."
+                    : "Every listing shows the clean canvas on the gallery wall, with clear framing status and original framed view when included."}
+                </li>
+                <li>
+                  {lang === "fr"
+                    ? "Testez le rendu sur votre propre mur grâce au Simulateur 3D (avec cadre d'origine ou cadres simulés)."
+                    : "Preview the work on your own wall using the 3D Wall Simulator (original frame or simulated frames)."}
+                </li>
+                <li>
+                  {lang === "fr"
+                    ? "Soumettez une demande d'acquisition : nous confirmons la disponibilité, le règlement (virement Interac / bancaire) et la livraison assurée au Québec sous 24 h."
+                    : "Submit an acquisition inquiry: we confirm availability, payment (Interac / wire), and insured Quebec delivery within 24h."}
+                </li>
+              </ul>
+            </div>
+
+            <div className="border border-[var(--border)] bg-[var(--surface-elevated)] p-4 space-y-2">
+              <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
+                {lang === "fr" ? "2. Pour les vendeurs" : "2. For Sellers"}
+              </h2>
+              <ul className="list-disc pl-4 space-y-1.5 text-[var(--ink-secondary)]">
+                <li>
+                  {lang === "fr"
+                    ? "Soumettez votre œuvre via « Vendre » avec photos (recto, signature, verso/étiquette) et dimensions en pouces."
+                    : "Submit your artwork via 'Sell' with photos (front, signature, back/label) and dimensions in inches."}
+                </li>
+                <li>
+                  {lang === "fr"
+                    ? "Notre équipe optimise la qualité des photos (suppression des reflets de vitre), vérifie la cote de l'artiste dans les répertoires canadiens (Guide Vallée, RCIP/CHIN, MacDonald, MNBAQ) et échange avec vous avant mise en ligne."
+                    : "Our team optimizes photos (glare removal), researches Canadian art directories (Guide Vallée, CHIN, MacDonald, MNBAQ), and contacts you before listing."}
+                </li>
+                <li>
+                  {lang === "fr"
+                    ? "Vos coordonnées restent strictement confidentielles (Loi 25) et ne sont jamais publiées au catalogue."
+                    : "Your contact details remain strictly private (Quebec Law 25) and are never exposed publicly."}
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div className="border-l-2 border-[var(--accent)] bg-[var(--accent-soft)] p-4 text-xs leading-relaxed text-[var(--ink-secondary)] space-y-1.5">
+            <p className="font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
+              {lang === "fr" ? "Politique d'authenticité & d'inspection (48 h)" : "Authenticity & 48h Inspection Policy"}
+            </p>
+            <p>
+              {lang === "fr"
+                ? "L'analyse IA est un outil préliminaire d'aide à l'évaluation et ne remplace pas un certificat officiel d'authenticité. Chaque œuvre vendue bénéficie d'une description transparente (provenance, état, références canadiennes) et d'un délai d'inspection de 48 heures à la réception pour vérifier la conformité physique avec la fiche."
+                : "AI analysis is a preliminary appraisal aid and does not replace an official certificate of authenticity. Every sale includes transparent provenance/condition details and a 48-hour inspection window upon delivery."}
+            </p>
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => howItWorksDialogRef.current?.close()}
+              className="min-h-[42px] bg-[var(--ink)] px-5 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--bg)]"
+            >
+              {t.escrow.closeBtn}
+            </button>
+          </div>
+        </div>
       </dialog>
 
       {/* Submit Artwork (Sculptures, Paintings & Other) Native <dialog> */}
