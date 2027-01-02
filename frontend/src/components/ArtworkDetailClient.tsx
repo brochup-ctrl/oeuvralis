@@ -182,15 +182,6 @@ export default function ArtworkDetailClient({ artwork }: ArtworkDetailClientProp
                     </dd>
                   </div>
                 )}
-                <div className="flex justify-between gap-4">
-                  <dt className="inline-flex items-center gap-1.5 text-[var(--ink-muted)]">
-                    <ShieldCheck className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-                    Indice de confiance IA
-                  </dt>
-                  <dd className="tabular-nums font-semibold text-[var(--accent)]">
-                    {artwork.indice_confiance}%
-                  </dd>
-                </div>
               </dl>
 
               <div className="flex items-baseline justify-between">

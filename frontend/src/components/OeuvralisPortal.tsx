@@ -686,24 +686,8 @@ export default function OeuvralisPortal() {
                           ) : null}
                         </div>
 
-                        {/* Hairline AI Confidence & Price */}
+                        {/* Price & Action */}
                         <div className="space-y-2.5 border-t border-[var(--border)] pt-3">
-                          <div className="flex items-center justify-between text-[11px]">
-                            <span className="inline-flex items-center gap-1.5 text-[var(--ink-muted)]">
-                              <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
-                              {t.catalogue.confidence}
-                            </span>
-                            <span className="tabular-nums font-semibold text-[var(--ink)]">
-                              {art.indice_confiance}%
-                            </span>
-                          </div>
-                          <div className="h-[2px] w-full overflow-hidden bg-[var(--surface-subtle)]">
-                            <div
-                              className="h-full bg-[var(--accent)]"
-                              style={{ width: `${art.indice_confiance}%` }}
-                            />
-                          </div>
-
                           <div className="flex items-center justify-between gap-3 pt-1">
                             <div>
                               <span className="tabular-nums text-base font-semibold text-[var(--ink)]">
@@ -961,12 +945,6 @@ export default function OeuvralisPortal() {
                       </dd>
                     </div>
                   )}
-                  <div className="flex justify-between gap-4">
-                    <dt className="text-[var(--ink-muted)]">{t.catalogue.confidence}</dt>
-                    <dd className="tabular-nums font-semibold text-[var(--accent)]">
-                      {quickViewArtwork.indice_confiance}%
-                    </dd>
-                  </div>
                 </dl>
 
                 <div className="flex items-baseline justify-between">
