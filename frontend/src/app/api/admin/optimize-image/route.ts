@@ -8,15 +8,18 @@ const BUCKET_NAME = process.env.GCS_MEDIA_BUCKET || "oeuvralis-media-93986318387
 const NANO_BANANA_MODEL = process.env.GEMINI_IMAGE_MODEL || "gemini-nano-banana-3";
 const storage = new Storage();
 
+const TIGHT_CROP_DIRECTIVE =
+  "CRITICAL FRAMING RULE: Crop tightly edge-to-edge with ZERO space, ZERO wall background, ZERO white/black border, and ZERO margin outside the subject (the canvas edges when frameless, or the outer frame edges when framed). Fill 100% of the output image cleanly edge-to-edge without cutting into or altering any part of the artwork or frame.";
+
 const MODE_PROMPTS: Record<string, string> = {
   remove_glare:
-    "Remove ALL glass reflections, fluorescent ceiling light tubes, window glare, and specular glare from this artwork photograph. Preserve 100% of the artwork's original brushwork, colors, textures, paper grain, handwritten signature, and edition number faithfully without inventing new elements. Maintain natural museum lighting and sharp detail.",
+    `Remove ALL glass reflections, fluorescent ceiling light tubes, window glare, and specular glare from this artwork photograph. Preserve 100% of the artwork's original brushwork, colors, textures, paper grain, handwritten signature, and edition number faithfully without inventing new elements. Maintain natural museum lighting and sharp detail. ${TIGHT_CROP_DIRECTIVE}`,
   extract_canvas:
-    "Produce a clean, museum-grade, front-facing photograph of ONLY the artwork / canvas / print itself, completely WITHOUT its frame, WITHOUT the outer mat/passe-partout, and WITHOUT any wall background. Remove all glass reflections, ceiling light glare, and hotspots. Correct perspective distortion so the artwork edges are perfectly straight and rectangular, filling the entire frame edge-to-edge. Preserve 100% of the original colors, textures, signature, and edition number faithfully.",
+    `Produce a clean, museum-grade, front-facing photograph of ONLY the artwork / canvas / print itself, completely WITHOUT its frame, WITHOUT the outer mat/passe-partout, and WITHOUT any wall background. Remove all glass reflections, ceiling light glare, and hotspots. Correct perspective distortion so the four edges of the artwork are perfectly straight, rectangular, and flush with the four edges of the output image. Preserve 100% of the original colors, textures, signature, and edition number faithfully. ${TIGHT_CROP_DIRECTIVE}`,
   clean_framed:
-    "Produce a clean, museum-grade, front-facing photograph of this framed artwork KEEPING its original frame and mat/passe-partout intact. Remove ALL glass reflections, fluorescent light glare, shadows, and wall background distractions outside the frame. Straighten perspective so the outer frame edges are perfectly square and balanced under even, soft gallery lighting. Preserve 100% of the artwork details, signature, and frame finish.",
+    `Produce a clean, museum-grade, front-facing photograph of this framed artwork KEEPING its original frame and mat/passe-partout intact. Remove ALL glass reflections, fluorescent light glare, shadows, and ALL wall background outside the frame. Straighten perspective so the four outer edges of the frame are perfectly straight, square, and flush with the four edges of the output image under even gallery lighting. Preserve 100% of the artwork details, signature, and frame finish. ${TIGHT_CROP_DIRECTIVE}`,
   studio_enhance:
-    "Optimize this artwork photograph to museum-catalogue quality: remove any glare or uneven shadows, balance white balance and true-to-life pigment colors, gently sharpen fine brushwork and signature details, and straighten perspective slightly while remaining 100% faithful to the original artwork.",
+    `Optimize this artwork photograph to museum-catalogue quality: remove any glare or uneven shadows, balance white balance and true-to-life pigment colors, gently sharpen fine brushwork and signature details, and straighten perspective while remaining 100% faithful to the original artwork. ${TIGHT_CROP_DIRECTIVE}`,
 };
 
 async function loadInputBuffer(form: FormData): Promise<Buffer | null> {
@@ -105,7 +108,7 @@ export async function POST(req: NextRequest) {
 
     const baseDirective =
       mode === "custom" && customPrompt
-        ? `${customPrompt}. Preserve 100% of the authentic artwork style, colors, signature, and proportions faithfully.`
+        ? `${customPrompt}. Preserve 100% of the authentic artwork style, colors, signature, and proportions faithfully. ${TIGHT_CROP_DIRECTIVE}`
         : MODE_PROMPTS[mode] || MODE_PROMPTS.remove_glare;
 
     const fullPrompt =
@@ -139,10 +142,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Normalize output to clean stripped JPEG (Law 25)
-    const cleanedOut = await sharp(Buffer.from(imgPart.inlineData.data, "base64"))
-      .jpeg({ quality: 92, mozjpeg: true })
-      .toBuffer();
+    // Normalize output to clean stripped JPEG (Law 25) and trim any residual uniform outer margin
+    const rawOutBuf = Buffer.from(imgPart.inlineData.data, "base64");
+    let cleanedOut: Buffer;
+    try {
+      cleanedOut = await sharp(rawOutBuf)
+        .trim({ threshold: 10 })
+        .jpeg({ quality: 92, mozjpeg: true })
+        .toBuffer();
+    } catch {
+      cleanedOut = await sharp(rawOutBuf)
+        .jpeg({ quality: 92, mozjpeg: true })
+        .toBuffer();
+    }
 
     return NextResponse.json({
       mode,

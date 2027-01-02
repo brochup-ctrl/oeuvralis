@@ -47,6 +47,7 @@ import {
   signOutUser,
 } from "@/lib/firebase";
 import { AnalysisResult, Artwork, Lang, getArtworkImageSrc } from "@/lib/types";
+import AdminSellerPanel from "./AdminSellerPanel";
 
 const AUTHORIZED_ADMIN_EMAIL = "brochu.p@gmail.com";
 
@@ -2033,6 +2034,13 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
               </div>
             )}
           </div>
+
+          {/* 3. PRIVATE SELLER CONTACT SHEET (10% FEE) & BUYER OFFER BRIDGE */}
+          <AdminSellerPanel
+            lang={lang}
+            selectedArtwork={selectedArtwork}
+            currentPriceCad={Number(editPrice) || selectedArtwork?.prix_cad || 0}
+          />
         </div>
       </div>
     </section>

@@ -13,9 +13,9 @@ interface EscrowDialogProps {
   onClose: () => void;
 }
 
-interface RecordedInquiry {
+interface RecordedOffer {
   reference: string;
-  amountCad: number;
+  offerCad: number;
   emailSent: boolean;
 }
 
@@ -25,16 +25,17 @@ export default function EscrowDialog({ lang, artwork, onClose }: EscrowDialogPro
   const uid = useId();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
 
+  const [offerCad, setOfferCad] = useState("");
   const [buyerName, setBuyerName] = useState("");
   const [buyerEmail, setBuyerEmail] = useState("");
   const [buyerPhone, setBuyerPhone] = useState("");
   const [city, setCity] = useState("");
   const [message, setMessage] = useState("");
-  const [loi25Consent, setLoi25Consent] = useState(false);
+  const [transferConsent, setTransferConsent] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [recorded, setRecorded] = useState<RecordedInquiry | null>(null);
+  const [recorded, setRecorded] = useState<RecordedOffer | null>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -42,6 +43,8 @@ export default function EscrowDialog({ lang, artwork, onClose }: EscrowDialogPro
     if (artwork) {
       setRecorded(null);
       setError("");
+      setOfferCad(String(artwork.prix_cad));
+      setTransferConsent(false);
       const u = auth.currentUser;
       if (u?.displayName && !buyerName) setBuyerName(u.displayName);
       if (u?.email && !buyerEmail) setBuyerEmail(u.email);
@@ -49,55 +52,70 @@ export default function EscrowDialog({ lang, artwork, onClose }: EscrowDialogPro
     } else if (dialog.open) {
       dialog.close();
     }
-  }, [artwork]);
+  }, [artwork]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!artwork) return;
+    if (!transferConsent) {
+      setError(
+        isFr
+          ? "Veuillez autoriser le transfert de vos coordonnées au vendeur pour continuer."
+          : "Please authorize forwarding your contact details to the seller to continue."
+      );
+      return;
+    }
+
+    const parsedOffer = Math.max(1, Math.min(10000000, Number(offerCad) || artwork.prix_cad));
     setLoading(true);
     setError("");
 
     try {
-      // Optional Firestore persistence when buyer is signed in (zero friction for guest buyers)
-      let orderId = "";
+      // Optional Firestore persistence in private /buyerOffers when signed in
+      let offerDocId = "";
       const currentUser = auth.currentUser;
       if (currentUser) {
         try {
-          const docRef = await addDoc(collection(db, "escrowOrders"), {
+          const docRef = await addDoc(collection(db, "buyerOffers"), {
             buyerUid: currentUser.uid,
             artworkId: artwork.id,
             artworkTitle: artwork.titre.slice(0, 160),
             artist: artwork.artiste.slice(0, 120),
+            askingPriceCad: artwork.prix_cad,
+            offerCad: parsedOffer,
             buyerName: buyerName.trim().slice(0, 120),
             buyerEmail: buyerEmail.trim().slice(0, 160),
+            buyerPhone: buyerPhone.trim().slice(0, 40),
             shippingCity: (city.trim() || "Québec, QC").slice(0, 120),
-            amountCad: artwork.prix_cad,
-            loi25Consent: true,
-            status: "awaiting_payment",
+            message: message.trim().slice(0, 500),
+            transferConsent: true,
+            status: "new",
             createdAt: new Date().toISOString(),
           });
-          orderId = docRef.id;
+          offerDocId = docRef.id;
         } catch {
-          // Do not block guest/signed-in inquiry if Firestore logging is skipped
+          // Do not block guest/signed-in buyer offer if Firestore logging is skipped
         }
       }
 
-      // Send immediate Acquisition Inquiry notification to Oeuvralis administrator
+      // Send immediate offer notification to Oeuvralis administrator for seller introduction
       const res = await fetch("/api/notify-acquisition", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          orderId,
+          orderId: offerDocId,
           artworkId: artwork.id,
           artworkTitle: artwork.titre,
           artist: artwork.artiste,
           dimensions: artwork.dimensions_cm,
           amountCad: artwork.prix_cad,
+          offerCad: parsedOffer,
           buyerName: buyerName.trim(),
           buyerEmail: buyerEmail.trim(),
           buyerPhone: buyerPhone.trim(),
           shippingCity: city.trim() || "Québec, QC",
           message: message.trim(),
+          transferConsent: true,
         }),
       });
 
@@ -106,14 +124,14 @@ export default function EscrowDialog({ lang, artwork, onClose }: EscrowDialogPro
         throw new Error(
           data.detail ||
             (isFr
-              ? "Impossible de transmettre votre demande d'acquisition."
-              : "Unable to send your acquisition inquiry.")
+              ? "Impossible de transmettre votre offre d'achat."
+              : "Unable to send your purchase offer.")
         );
       }
 
       setRecorded({
-        reference: orderId || `ACQ-${Date.now().toString(36).toUpperCase()}`,
-        amountCad: artwork.prix_cad,
+        reference: offerDocId || `OFF-${Date.now().toString(36).toUpperCase()}`,
+        offerCad: parsedOffer,
         emailSent: Boolean(data.sent),
       });
     } catch (err) {
@@ -131,15 +149,15 @@ export default function EscrowDialog({ lang, artwork, onClose }: EscrowDialogPro
             <div>
               <span className="gallery-eyebrow inline-flex items-center gap-1.5">
                 <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-                {isFr ? "Réservation & Accompagnement · Québec" : "Private Acquisition · Quebec"}
+                {isFr ? "Mise en relation directe · Oeuvralis Québec" : "Direct Buyer–Seller Bridge · Oeuvralis"}
               </span>
               <h1 id={`${uid}-title`} className="mt-1 text-2xl font-semibold text-[var(--ink)]">
-                {isFr ? "Demande d'acquisition" : "Acquisition Inquiry"}
+                {isFr ? "Faire une offre d'achat" : "Make a Purchase Offer"}
               </h1>
               <p className="mt-1 text-xs text-[var(--ink-secondary)]">
                 {isFr
-                  ? "Réservez cette œuvre directement auprès d'Oeuvralis. Nous confirmons la disponibilité, le paiement (virement Interac ou bancaire) et la livraison assurée sous 24 h."
-                  : "Reserve this work directly through Oeuvralis. We confirm availability, payment (Interac e-Transfer or wire), and insured delivery within 24h."}
+                  ? "Oeuvralis fait le pont entre vous et le vendeur. Avec votre autorisation, vos coordonnées sont transmises par courriel au vendeur afin qu'il communique directement avec vous pour finaliser la transaction."
+                  : "Oeuvralis connects buyers and sellers directly. With your authorization, your contact details are emailed to the seller so they can contact you to finalize the transaction."}
               </p>
             </div>
             <button
@@ -160,14 +178,39 @@ export default function EscrowDialog({ lang, artwork, onClose }: EscrowDialogPro
                   {artwork.artiste} · {artwork.dimensions_cm}
                 </p>
               </div>
-              <p className="tabular-nums text-lg font-semibold text-[var(--ink)]">
-                {formatCAD(artwork.prix_cad, lang)}
-              </p>
+              <div className="text-right">
+                <p className="text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
+                  {isFr ? "Prix affiché" : "Asking Price"}
+                </p>
+                <p className="tabular-nums text-lg font-semibold text-[var(--ink)]">
+                  {formatCAD(artwork.prix_cad, lang)}
+                </p>
+              </div>
             </div>
           </div>
 
           {!recorded ? (
             <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor={`${uid}-offer`}
+                  className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink-secondary)]"
+                >
+                  {isFr ? "Montant de votre offre ($ CA) *" : "Your Offer Amount (CAD) *"}
+                </label>
+                <input
+                  id={`${uid}-offer`}
+                  name="offer_cad"
+                  type="number"
+                  required
+                  min={1}
+                  max={10000000}
+                  value={offerCad}
+                  onChange={(e) => setOfferCad(e.target.value)}
+                  className="tabular-nums min-h-[44px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-sm font-semibold text-[var(--ink)]"
+                />
+              </div>
+
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <label
@@ -216,7 +259,7 @@ export default function EscrowDialog({ lang, artwork, onClose }: EscrowDialogPro
                     htmlFor={`${uid}-phone`}
                     className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink-secondary)]"
                   >
-                    {isFr ? "Téléphone (optionnel)" : "Phone (optional)"}
+                    {isFr ? "Téléphone (recommandé)" : "Phone (recommended)"}
                   </label>
                   <input
                     id={`${uid}-phone`}
@@ -256,7 +299,7 @@ export default function EscrowDialog({ lang, artwork, onClose }: EscrowDialogPro
                   htmlFor={`${uid}-msg`}
                   className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink-secondary)]"
                 >
-                  {isFr ? "Questions ou précisions (optionnel)" : "Questions or notes (optional)"}
+                  {isFr ? "Message au vendeur (optionnel)" : "Message to the seller (optional)"}
                 </label>
                 <textarea
                   id={`${uid}-msg`}
@@ -266,25 +309,25 @@ export default function EscrowDialog({ lang, artwork, onClose }: EscrowDialogPro
                   onChange={(e) => setMessage(e.target.value)}
                   placeholder={
                     isFr
-                      ? "Ex. Souhaite voir l'œuvre en personne, livraison à Québec, questions sur le cadre…"
-                      : "E.g. In-person viewing request, delivery to Quebec City, framing questions…"
+                      ? "Ex. Disponible pour voir l'œuvre cette semaine, paiement Interac ou comptant…"
+                      : "E.g. Available to view this week, Interac or cash payment…"
                   }
                   className="w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-3 text-sm text-[var(--ink)]"
                 />
               </div>
 
-              <label className="flex cursor-pointer items-start gap-2.5 border border-[var(--border)] bg-[var(--surface-elevated)] p-3 text-xs text-[var(--ink-secondary)]">
+              <label className="flex cursor-pointer items-start gap-2.5 border border-[var(--accent)]/40 bg-[var(--accent-soft)] p-3 text-xs text-[var(--ink)]">
                 <input
                   type="checkbox"
                   required
-                  checked={loi25Consent}
-                  onChange={(e) => setLoi25Consent(e.target.checked)}
+                  checked={transferConsent}
+                  onChange={(e) => setTransferConsent(e.target.checked)}
                   className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
                 />
                 <span>
                   {isFr
-                    ? "Je consens à ce que mes coordonnées soient utilisées uniquement pour traiter cette demande d'acquisition (Loi 25, Québec)."
-                    : "I consent to my contact details being used solely to process this acquisition inquiry (Quebec Law 25)."}
+                    ? "J'autorise Oeuvralis à transférer mes coordonnées (nom, courriel, téléphone, ville et offre) par courriel au vendeur de cette œuvre afin qu'il puisse communiquer directement avec moi pour finaliser la transaction (Loi 25, Québec)."
+                    : "I authorize Oeuvralis to forward my contact details (name, email, phone, city, and offer) by email to the seller of this artwork so they can contact me directly to finalize the transaction (Quebec Law 25)."}
                 </span>
               </label>
 
@@ -301,23 +344,23 @@ export default function EscrowDialog({ lang, artwork, onClose }: EscrowDialogPro
               >
                 <ShieldCheck className="h-4 w-4" aria-hidden="true" />
                 {loading
-                  ? isFr ? "Transmission en cours…" : "Sending inquiry…"
-                  : isFr ? "Envoyer ma demande d'acquisition" : "Send Acquisition Inquiry"}
+                  ? isFr ? "Transmission en cours…" : "Sending offer…"
+                  : isFr ? "Autoriser le transfert & envoyer mon offre" : "Authorize Transfer & Send Offer"}
               </button>
             </form>
           ) : (
             <div className="space-y-4">
-              <div className="border border-emerald-600/40 bg-emerald-600/10 p-4 text-xs text-emerald-700 space-y-2">
+              <div className="border border-emerald-600/40 bg-emerald-600/10 p-4 text-xs text-emerald-800 dark:text-emerald-300 space-y-2">
                 <p className="flex items-center gap-2 font-semibold">
                   <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                   {isFr
-                    ? `Demande d'acquisition enregistrée (Réf. ${recorded.reference})`
-                    : `Acquisition inquiry received (Ref. ${recorded.reference})`}
+                    ? `Offre transmise avec autorisation de mise en relation (Réf. ${recorded.reference})`
+                    : `Offer submitted with introduction consent (Ref. ${recorded.reference})`}
                 </p>
                 <p>
                   {isFr
-                    ? `Merci ${buyerName} ! Votre demande pour « ${artwork.titre} » (${formatCAD(recorded.amountCad, lang)}) a été transmise à l'équipe Oeuvralis. Nous vous contacterons par courriel sous 24 heures pour confirmer la réservation, le règlement (virement Interac ou bancaire) et la livraison.`
-                    : `Thank you ${buyerName}! Your inquiry for "${artwork.titre}" (${formatCAD(recorded.amountCad, lang)}) has been sent to Oeuvralis. We will contact you within 24 hours to finalize reservation, payment, and insured delivery.`}
+                    ? `Merci ${buyerName} ! Votre offre de ${formatCAD(recorded.offerCad, lang)} pour « ${artwork.titre} » a été enregistrée. Vos coordonnées vont être transmises au vendeur par courriel afin qu'il communique directement avec vous pour prendre les dispositions et finaliser la transaction.`
+                    : `Thank you ${buyerName}! Your offer of ${formatCAD(recorded.offerCad, lang)} for "${artwork.titre}" has been recorded. Your contact details will be emailed to the seller so they can contact you directly to finalize the transaction.`}
                 </p>
               </div>
               <button

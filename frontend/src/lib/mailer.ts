@@ -5,6 +5,15 @@ export const PORTAL_BASE_URL = (
   process.env.PUBLIC_PORTAL_URL || "https://oeuvralis-quebec.cloud.run"
 ).trim();
 
+export interface EmailPayload {
+  to: string;
+  cc?: string;
+  replyTo?: string;
+  subject: string;
+  text: string;
+  html: string;
+}
+
 export interface AdminEmailPayload {
   subject: string;
   text: string;
@@ -19,7 +28,7 @@ export interface AdminEmailResult {
   note?: string;
 }
 
-export async function sendAdminEmail(payload: AdminEmailPayload): Promise<AdminEmailResult> {
+export async function sendCustomEmail(payload: EmailPayload): Promise<AdminEmailResult> {
   // Option 1: Gmail / SMTP App Password (preferred — SMTP_USER + SMTP_PASS)
   const smtpUser = (process.env.SMTP_USER || ADMIN_EMAIL).trim();
   const smtpPass = (process.env.SMTP_PASS || "").replace(/\s+/g, "").trim();
@@ -33,13 +42,14 @@ export async function sendAdminEmail(payload: AdminEmailPayload): Promise<AdminE
     });
     await transporter.sendMail({
       from: process.env.EMAIL_FROM || `"Oeuvralis" <${smtpUser}>`,
-      to: ADMIN_EMAIL,
+      to: payload.to,
+      cc: payload.cc || undefined,
       replyTo: payload.replyTo || undefined,
       subject: payload.subject,
       text: payload.text,
       html: payload.html,
     });
-    return { sent: true, provider: "smtp", to: ADMIN_EMAIL };
+    return { sent: true, provider: "smtp", to: payload.to };
   }
 
   // Option 2: Resend API fallback (if RESEND_API_KEY is configured)
@@ -54,7 +64,8 @@ export async function sendAdminEmail(payload: AdminEmailPayload): Promise<AdminE
       },
       body: JSON.stringify({
         from: fromAddr,
-        to: [ADMIN_EMAIL],
+        to: [payload.to],
+        cc: payload.cc ? [payload.cc] : undefined,
         reply_to: payload.replyTo || undefined,
         subject: payload.subject,
         text: payload.text,
@@ -62,13 +73,23 @@ export async function sendAdminEmail(payload: AdminEmailPayload): Promise<AdminE
       }),
     });
     if (r.ok) {
-      return { sent: true, provider: "resend", to: ADMIN_EMAIL };
+      return { sent: true, provider: "resend", to: payload.to };
     }
   }
 
   return {
     sent: false,
-    to: ADMIN_EMAIL,
-    note: "Configurez SMTP_PASS (mot de passe d'application Gmail) dans Secret Manager pour l'envoi courriel automatique.",
+    to: payload.to,
+    note: "Configurez SMTP_PASS (mot de passe d'application Gmail) dans Secret Manager pour l'envoi courriel automatique, ou utilisez le bouton mailto.",
   };
+}
+
+export async function sendAdminEmail(payload: AdminEmailPayload): Promise<AdminEmailResult> {
+  return sendCustomEmail({
+    to: ADMIN_EMAIL,
+    replyTo: payload.replyTo,
+    subject: payload.subject,
+    text: payload.text,
+    html: payload.html,
+  });
 }

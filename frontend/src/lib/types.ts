@@ -100,6 +100,42 @@ export interface B2BInventoryItem {
   published_id?: string;
 }
 
+export interface SellerProfile {
+  id: string; // matches artworkId
+  ownerUid: string;
+  artworkId: string;
+  artworkTitle: string;
+  artist: string;
+  prix_cad: number;
+  sellerName: string;
+  sellerEmail: string;
+  sellerPhone?: string;
+  sellerCity?: string;
+  sellerNotes?: string;
+  feePercent: number;
+  feeAmountCad: number;
+  feeStatus: "unpaid" | "invoiced" | "paid" | "waived";
+  updatedAt: string;
+}
+
+export interface BuyerOffer {
+  id: string;
+  buyerUid?: string;
+  artworkId: string;
+  artworkTitle: string;
+  artist: string;
+  askingPriceCad: number;
+  offerCad: number;
+  buyerName: string;
+  buyerEmail: string;
+  buyerPhone?: string;
+  shippingCity?: string;
+  message?: string;
+  transferConsent: boolean;
+  status: "new" | "forwarded" | "closed";
+  createdAt: string;
+}
+
 export interface EscrowIntent {
   intent_id: string;
   provider: string;

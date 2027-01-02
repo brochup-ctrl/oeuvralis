@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useId, useRef, useState } from "react";
-import { addDoc, collection } from "firebase/firestore";
+import { addDoc, collection, doc, setDoc } from "firebase/firestore";
 import { CheckCircle2, ExternalLink, ImagePlus, Lock, PlusCircle, X } from "lucide-react";
 import {
   OperationType,
@@ -256,6 +256,29 @@ export default function SubmitArtworkDialog({
       };
 
       if (!publishDirectly) {
+        // Persist private seller contact sheet & 10% publication fee dossier in /sellerProfiles/{artworkId}
+        try {
+          const feePercent = 10;
+          await setDoc(doc(db, "sellerProfiles", docRef.id), {
+            ownerUid: currentUser.uid,
+            artworkId: docRef.id,
+            artworkTitle: created.titre.slice(0, 160),
+            artist: created.artiste.slice(0, 120),
+            prix_cad: priceNum,
+            sellerName: (sellerNameInput.trim() || currentUser.displayName || "Vendeur").slice(0, 120),
+            sellerEmail: (currentUser.email || "").slice(0, 160),
+            sellerPhone: sellerPhone.trim().slice(0, 40),
+            sellerCity: (regionQc.trim() || "Québec, QC").slice(0, 120),
+            sellerNotes: sellerNotes.trim().slice(0, 500),
+            feePercent,
+            feeAmountCad: Math.round((priceNum * feePercent) / 100),
+            feeStatus: "unpaid",
+            updatedAt: new Date().toISOString(),
+          });
+        } catch {
+          // Non-blocking fallback: seller info is also on the pending_review doc & admin email
+        }
+
         await fetch("/api/notify-submission", {
           method: "POST",
           headers: { "Content-Type": "application/json" },

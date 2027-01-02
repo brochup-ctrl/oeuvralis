@@ -89,6 +89,58 @@ rules_version = '2';
 //   - status: string (required, must be 'awaiting_payment' on create)
 //   - createdAt: string (required, ISO 8601, <= 64 chars)
 //
+// Collection: sellerProfiles
+// Document ID: {artworkId} (matches referenced artwork document ID)
+// Workflow & Access:
+//   - Private seller contact sheet & publication fee tracking (NEVER public; contains seller PII).
+//   - Readable ONLY by verified B2B admin (isB2BAdmin()); sellers do not read this collection from client UI.
+//   - Creatable by verified B2B admin (flexible fee fields) or authenticated artwork owner with
+//     ownerUid == auth.uid, verified email matching sellerEmail, existing parent /artworks/{artworkId}
+//     owned by auth.uid with matching prix_cad, feePercent == 10, feeAmountCad within ±1 CAD of
+//     (prix_cad * 0.1), and feeStatus == 'unpaid'.
+//   - Updatable (with immutable ownerUid & artworkId) and deletable only by isB2BAdmin().
+// Fields:
+//   - ownerUid: string (required, immutable, 1..128 chars) - Seller UID
+//   - artworkId: string (required, immutable, 1..128 chars, must equal document ID) - Referenced artwork ID
+//   - artworkTitle: string (required, 1..160 chars) - Artwork title snapshot
+//   - artist: string (required, 1..120 chars) - Artist name snapshot
+//   - prix_cad: number (required, > 0 && <= 10000000; non-admin create must match parent artwork prix_cad) - Asking price in CAD
+//   - sellerName: string (required, 1..120 chars) - Seller full name (PII)
+//   - sellerEmail: string (required, 3..160 chars, valid email; non-admin must match verified auth token email) - Seller email (PII)
+//   - sellerPhone: string (optional, 0..40 chars) - Seller phone number (PII)
+//   - sellerCity: string (optional, 0..120 chars) - Seller city (PII)
+//   - sellerNotes: string (optional, 0..500 chars) - Private seller notes (PII)
+//   - feePercent: number (required, >= 0 && <= 50; non-admin create must be 10) - Publication fee percentage
+//   - feeAmountCad: number (required, >= 0 && <= 5000000; non-admin create must be within ±1 CAD of prix_cad * 0.1) - Publication fee amount in CAD
+//   - feeStatus: string (required, enum: 'unpaid', 'invoiced', 'paid', 'waived'; non-admin create must be 'unpaid')
+//   - updatedAt: string (required, ISO 8601, <= 64 chars)
+//
+// Collection: buyerOffers
+// Document ID: auto-generated (offerId)
+// Workflow & Access:
+//   - Private buyer purchase offers with explicit Quebec Law 25 consent to forward contact info
+//     to the seller (NEVER public; contains buyer PII).
+//   - Readable only by verified B2B admin (isB2BAdmin()) or the owning buyer (buyerUid).
+//   - Creatable by authenticated buyer with buyerUid == auth.uid, transferConsent == true,
+//     status == 'new', and artworkId/askingPriceCad matching either an existing 'available'
+//     artwork or one of the 6 curated showcase artworks ('oeu-101'..'oeu-106').
+//   - Updatable (with immutable buyerUid, artworkId, createdAt, transferConsent) and deletable only by isB2BAdmin().
+// Fields:
+//   - buyerUid: string (required, immutable, 1..128 chars) - Authenticated buyer UID
+//   - artworkId: string (required, immutable, 1..128 chars) - Referenced artwork ID (existing 'available' artwork or curated showcase 'oeu-101'..'oeu-106')
+//   - artworkTitle: string (required, 1..160 chars) - Artwork title snapshot
+//   - artist: string (optional, 0..120 chars) - Artist name snapshot
+//   - askingPriceCad: number (required, > 0 && <= 10000000; must match target artwork/showcase price on create) - Listed asking price in CAD
+//   - offerCad: number (required, > 0 && <= 10000000) - Buyer offer amount in CAD
+//   - buyerName: string (required, 1..120 chars) - Buyer full name (PII)
+//   - buyerEmail: string (required, 3..160 chars, valid email) - Buyer email (PII)
+//   - buyerPhone: string (optional, 0..40 chars) - Buyer phone number (PII)
+//   - shippingCity: string (optional, 0..120 chars) - Delivery city (PII)
+//   - message: string (optional, 0..500 chars) - Buyer message to seller (PII)
+//   - transferConsent: bool (required, immutable, must be true) - Explicit Law 25 consent to share contact info with seller
+//   - status: string (required, enum: 'new', 'forwarded', 'closed'; must be 'new' on create)
+//   - createdAt: string (required, immutable, ISO 8601, <= 64 chars)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -422,6 +474,144 @@ service cloud.firestore {
               get(/databases/$(database)/documents/artworks/$(data.artworkId)).data.prix_cad == data.amountCad);
     }
 
+    function isValidSellerProfile(data, artworkId) {
+      return hasOnlyAllowedFields(data, [
+               'ownerUid',
+               'artworkId',
+               'artworkTitle',
+               'artist',
+               'prix_cad',
+               'sellerName',
+               'sellerEmail',
+               'sellerPhone',
+               'sellerCity',
+               'sellerNotes',
+               'feePercent',
+               'feeAmountCad',
+               'feeStatus',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'ownerUid',
+               'artworkId',
+               'artworkTitle',
+               'artist',
+               'prix_cad',
+               'sellerName',
+               'sellerEmail',
+               'feePercent',
+               'feeAmountCad',
+               'feeStatus',
+               'updatedAt'
+             ]) &&
+             validStringLength(data.ownerUid, 1, 128) &&
+             validStringLength(data.artworkId, 1, 128) &&
+             data.artworkId == artworkId &&
+             validStringLength(data.artworkTitle, 1, 160) &&
+             validStringLength(data.artist, 1, 120) &&
+             data.prix_cad is number &&
+             data.prix_cad > 0 &&
+             data.prix_cad <= 10000000 &&
+             validStringLength(data.sellerName, 1, 120) &&
+             isValidEmail(data.sellerEmail) &&
+             (isB2BAdmin() ||
+              (isAuthenticated() &&
+               'email_verified' in request.auth.token &&
+               request.auth.token.email_verified == true &&
+               'email' in request.auth.token &&
+               data.sellerEmail == request.auth.token.email)) &&
+             isValidOptionalString(data, 'sellerPhone', 0, 40) &&
+             isValidOptionalString(data, 'sellerCity', 0, 120) &&
+             isValidOptionalString(data, 'sellerNotes', 0, 500) &&
+             data.feePercent is number &&
+             data.feePercent >= 0 &&
+             data.feePercent <= 50 &&
+             data.feeAmountCad is number &&
+             data.feeAmountCad >= 0 &&
+             data.feeAmountCad <= 5000000 &&
+             data.feeStatus is string &&
+             data.feeStatus in ['unpaid', 'invoiced', 'paid', 'waived'] &&
+             isValidDateString(data.updatedAt);
+    }
+
+    function isValidBuyerOffer(data) {
+      return hasOnlyAllowedFields(data, [
+               'buyerUid',
+               'artworkId',
+               'artworkTitle',
+               'artist',
+               'askingPriceCad',
+               'offerCad',
+               'buyerName',
+               'buyerEmail',
+               'buyerPhone',
+               'shippingCity',
+               'message',
+               'transferConsent',
+               'status',
+               'createdAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'buyerUid',
+               'artworkId',
+               'artworkTitle',
+               'askingPriceCad',
+               'offerCad',
+               'buyerName',
+               'buyerEmail',
+               'transferConsent',
+               'status',
+               'createdAt'
+             ]) &&
+             validStringLength(data.buyerUid, 1, 128) &&
+             validStringLength(data.artworkId, 1, 128) &&
+             validStringLength(data.artworkTitle, 1, 160) &&
+             isValidOptionalString(data, 'artist', 0, 120) &&
+             data.askingPriceCad is number &&
+             data.askingPriceCad > 0 &&
+             data.askingPriceCad <= 10000000 &&
+             data.offerCad is number &&
+             data.offerCad > 0 &&
+             data.offerCad <= 10000000 &&
+             validStringLength(data.buyerName, 1, 120) &&
+             isValidEmail(data.buyerEmail) &&
+             isValidOptionalString(data, 'buyerPhone', 0, 40) &&
+             isValidOptionalString(data, 'shippingCity', 0, 120) &&
+             isValidOptionalString(data, 'message', 0, 500) &&
+             data.transferConsent is bool &&
+             data.transferConsent == true &&
+             data.status is string &&
+             data.status in ['new', 'forwarded', 'closed'] &&
+             isValidDateString(data.createdAt);
+    }
+
+    function isValidSellerProfileOwnerCreate(data, artworkId) {
+      return exists(/databases/$(database)/documents/artworks/$(artworkId)) &&
+             get(/databases/$(database)/documents/artworks/$(artworkId)).data.ownerUid == request.auth.uid &&
+             data.prix_cad == get(/databases/$(database)/documents/artworks/$(artworkId)).data.prix_cad &&
+             data.feePercent == 10 &&
+             data.feeAmountCad >= (data.prix_cad * 0.1) - 1 &&
+             data.feeAmountCad <= (data.prix_cad * 0.1) + 1 &&
+             data.feeStatus == 'unpaid';
+    }
+
+    function isValidCuratedShowcasePrice(artworkId, priceCad) {
+      return (artworkId == 'oeu-101' && priceCad == 3450) ||
+             (artworkId == 'oeu-102' && priceCad == 2150) ||
+             (artworkId == 'oeu-103' && priceCad == 1850) ||
+             (artworkId == 'oeu-104' && priceCad == 2900) ||
+             (artworkId == 'oeu-105' && priceCad == 1480) ||
+             (artworkId == 'oeu-106' && priceCad == 4200);
+    }
+
+    function isValidBuyerOfferTarget(data) {
+      return (!exists(/databases/$(database)/documents/artworks/$(data.artworkId)) &&
+              isValidCuratedShowcasePrice(data.artworkId, data.askingPriceCad)) ||
+             (exists(/databases/$(database)/documents/artworks/$(data.artworkId)) &&
+              get(/databases/$(database)/documents/artworks/$(data.artworkId)).data.status == 'available' &&
+              get(/databases/$(database)/documents/artworks/$(data.artworkId)).data.prix_cad == data.askingPriceCad);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -484,6 +674,42 @@ service cloud.firestore {
 
       allow update: if false;
       allow delete: if false;
+    }
+
+    // Private seller contact directory & publication fee tracking (contains seller PII — NEVER public).
+    match /sellerProfiles/{artworkId} {
+      allow read: if isB2BAdmin();
+
+      allow create: if isAuthenticated() &&
+                       isValidSellerProfile(request.resource.data, artworkId) &&
+                       (isB2BAdmin() ||
+                        (uidUnchanged('ownerUid') &&
+                         isValidSellerProfileOwnerCreate(request.resource.data, artworkId)));
+
+      allow update: if isB2BAdmin() &&
+                       uidNotModified('ownerUid') &&
+                       areImmutableFieldsUnchanged(['ownerUid', 'artworkId']) &&
+                       isValidSellerProfile(request.resource.data, artworkId);
+
+      allow delete: if isB2BAdmin();
+    }
+
+    // Private buyer purchase offers with explicit Law 25 transfer consent (contains buyer PII — NEVER public).
+    match /buyerOffers/{offerId} {
+      allow read: if isB2BAdmin() || isOwner(resource.data.buyerUid);
+
+      allow create: if isAuthenticated() &&
+                       uidUnchanged('buyerUid') &&
+                       request.resource.data.status == 'new' &&
+                       isValidBuyerOffer(request.resource.data) &&
+                       isValidBuyerOfferTarget(request.resource.data);
+
+      allow update: if isB2BAdmin() &&
+                       uidNotModified('buyerUid') &&
+                       areImmutableFieldsUnchanged(['buyerUid', 'artworkId', 'createdAt', 'transferConsent']) &&
+                       isValidBuyerOffer(request.resource.data);
+
+      allow delete: if isB2BAdmin();
     }
 
     // Default deny for all other paths and subcollections.
