@@ -147,7 +147,14 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
   const [resultEngine, setResultEngine] = useState<string>("");
   const [customPrompt, setCustomPrompt] = useState<string>("");
   const [optimizingMode, setOptimizingMode] = useState<string | null>(null);
-  const [savingTarget, setSavingTarget] = useState<"canvas" | "framed" | null>(null);
+  const [savingTarget, setSavingTarget] = useState<
+    "canvas" | "framed" | "signature" | "verso" | "extra_replace" | "extra_add" | null
+  >(null);
+  const [editingSlot, setEditingSlot] = useState<{
+    kind: "canvas" | "framed" | "signature" | "verso" | "extra" | "local";
+    label: string;
+    extraIndex?: number;
+  } | null>(null);
 
   // Sharp fine controls
   const [brightness, setBrightness] = useState<number>(1.0);
@@ -579,19 +586,96 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
     );
   };
 
-  const handleAssignOptimizedImage = async (target: "canvas" | "framed") => {
+  const handleLoadSlotIntoStudio = (
+    url: string,
+    slot: { kind: "canvas" | "framed" | "signature" | "verso" | "extra" | "local"; label: string; extraIndex?: number }
+  ) => {
+    setLocalUploadFile(null);
+    setSourcePreviewUrl(url);
+    setResultDataUrl(null);
+    setEditingSlot(slot);
+    setErrorMsg("");
+    setStatusMsg(`Photo « ${slot.label} » chargée dans le Studio IA — prête pour retouche Nano Banana 3 ou réglages manuels.`);
+  };
+
+  const handleDeleteGallerySlot = async (
+    kind: "framed" | "signature" | "verso" | "extra",
+    extraIndex?: number
+  ) => {
+    if (kind === "extra") {
+      if (typeof extraIndex === "number") {
+        const targetUrl = editExtraImages[extraIndex];
+        if (targetUrl) await handleRemoveExtraPhoto(targetUrl);
+      }
+      return;
+    }
+    if (creatingNew || !selectedArtwork) {
+      if (kind === "framed") setStagedFramedDataUrl(null);
+      setStatusMsg("Photo retirée de la préparation.");
+      return;
+    }
+    try {
+      const fieldMap: Record<"framed" | "signature" | "verso", string> = {
+        framed: "framed_image_url",
+        signature: "signature_image_url",
+        verso: "verso_image_url",
+      };
+      await updateDoc(doc(db, "artworks", selectedArtwork.id), {
+        [fieldMap[kind]]: deleteField(),
+      });
+      setStatusMsg("Photo retirée de la fiche officielle.");
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `artworks/${selectedArtwork.id}`);
+    }
+  };
+
+  const handleAssignOptimizedImage = async (
+    target: "canvas" | "framed" | "signature" | "verso" | "extra_replace" | "extra_add"
+  ) => {
     const imgToUse = resultDataUrl || sourcePreviewUrl;
     if (!imgToUse) return;
 
-    // Mode Création directe : on met en attente la photo (Toile seule et/ou Cadre d'origine)
+    if (target === "extra_add" && editExtraImages.length >= 6) {
+      setErrorMsg("Maximum 6 photos additionnelles par œuvre.");
+      return;
+    }
+
+    // Mode Création directe : on met en attente ou on upload les vues additionnelles
     if (creatingNew || !selectedArtwork) {
       if (target === "canvas") {
         setStagedCanvasDataUrl(imgToUse);
         setStatusMsg("Photo « Toile seule » prête pour la publication de votre nouvelle œuvre !");
-      } else {
+        return;
+      }
+      if (target === "framed") {
         setStagedFramedDataUrl(imgToUse);
         setEditHasFrame(true);
         setStatusMsg("Photo « Avec cadre d'origine » prête pour la publication de votre nouvelle œuvre !");
+        return;
+      }
+      if (target === "extra_add" || target === "extra_replace") {
+        setSavingTarget(target);
+        setErrorMsg("");
+        try {
+          const uploadedUrl = imgToUse.startsWith("/api/media/")
+            ? imgToUse
+            : await uploadImageToGcs(imgToUse, `extra-${Date.now()}.jpg`);
+          if (target === "extra_replace" && editingSlot?.kind === "extra" && typeof editingSlot.extraIndex === "number") {
+            const next = [...editExtraImages];
+            next[editingSlot.extraIndex] = uploadedUrl;
+            setEditExtraImages(next);
+            setStatusMsg(`Vue additionnelle #${editingSlot.extraIndex + 1} remplacée par la version retouchée !`);
+          } else {
+            const next = [...editExtraImages, uploadedUrl].slice(0, 6);
+            setEditExtraImages(next);
+            setStatusMsg("Photo retouchée ajoutée aux photos additionnelles de la nouvelle œuvre !");
+          }
+        } catch (err) {
+          setErrorMsg(err instanceof Error ? err.message : "Erreur sauvegarde photo");
+        } finally {
+          setSavingTarget(null);
+        }
+        return;
       }
       return;
     }
@@ -601,19 +685,38 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
     setErrorMsg("");
     setStatusMsg("");
     try {
-      const uploadedUrl = await uploadImageToGcs(imgToUse, `${target}-${selectedArtwork.id}.jpg`);
-      const updatePayload: Record<string, unknown> =
-        target === "canvas"
-          ? { image_url: uploadedUrl }
-          : { framed_image_url: uploadedUrl, has_original_frame: true };
+      const uploadedUrl = imgToUse.startsWith("/api/media/")
+        ? imgToUse
+        : await uploadImageToGcs(imgToUse, `${target}-${selectedArtwork.id}-${Date.now()}.jpg`);
 
-      await updateDoc(doc(db, "artworks", selectedArtwork.id), updatePayload);
-      if (target === "framed") setEditHasFrame(true);
-      setStatusMsg(
-        target === "canvas"
-          ? `Photo « Toile seule (catalogue) » enregistrée sur « ${selectedArtwork.titre} » !`
-          : `Photo « Avec cadre d'origine » enregistrée sur « ${selectedArtwork.titre} » !`
-      );
+      if (target === "canvas") {
+        await updateDoc(doc(db, "artworks", selectedArtwork.id), { image_url: uploadedUrl });
+        setStatusMsg(`Photo « Toile seule (principale) » publiée sur la fiche officielle de « ${selectedArtwork.titre} » !`);
+      } else if (target === "framed") {
+        await updateDoc(doc(db, "artworks", selectedArtwork.id), {
+          framed_image_url: uploadedUrl,
+          has_original_frame: true,
+        });
+        setEditHasFrame(true);
+        setStatusMsg(`Photo « Avec cadre d'origine » publiée sur la fiche officielle de « ${selectedArtwork.titre} » !`);
+      } else if (target === "signature") {
+        await updateDoc(doc(db, "artworks", selectedArtwork.id), { signature_image_url: uploadedUrl });
+        setStatusMsg(`Photo « Signature » retouchée et publiée sur la fiche officielle !`);
+      } else if (target === "verso") {
+        await updateDoc(doc(db, "artworks", selectedArtwork.id), { verso_image_url: uploadedUrl });
+        setStatusMsg(`Photo « Verso / Étiquette » retouchée et publiée sur la fiche officielle !`);
+      } else if (target === "extra_replace" && editingSlot?.kind === "extra" && typeof editingSlot.extraIndex === "number") {
+        const next = [...editExtraImages];
+        next[editingSlot.extraIndex] = uploadedUrl;
+        setEditExtraImages(next);
+        await updateDoc(doc(db, "artworks", selectedArtwork.id), { extra_images: next });
+        setStatusMsg(`Vue additionnelle #${editingSlot.extraIndex + 1} remplacée sur la fiche officielle !`);
+      } else if (target === "extra_add") {
+        const next = [...editExtraImages, uploadedUrl].slice(0, 6);
+        setEditExtraImages(next);
+        await updateDoc(doc(db, "artworks", selectedArtwork.id), { extra_images: next });
+        setStatusMsg(`Nouvelle photo retouchée publiée dans la galerie de « ${selectedArtwork.titre} » !`);
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Erreur sauvegarde image");
     } finally {
@@ -1418,11 +1521,127 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
               )}
             </div>
 
+            {/* Gestionnaire visuel de TOUTES les photos de la fiche officielle */}
+            {(() => {
+              const slots: Array<{
+                url: string;
+                kind: "canvas" | "framed" | "signature" | "verso" | "extra";
+                label: string;
+                extraIndex?: number;
+                deletable: boolean;
+              }> = [];
+              const primaryUrl = creatingNew
+                ? stagedCanvasDataUrl
+                : selectedArtwork?.image_url || (selectedArtwork ? getArtworkImageSrc(selectedArtwork) : null);
+              if (primaryUrl) {
+                slots.push({ url: primaryUrl, kind: "canvas", label: "Principale (Toile)", deletable: false });
+              }
+              const framedUrl = creatingNew ? stagedFramedDataUrl : selectedArtwork?.framed_image_url || null;
+              if (framedUrl) {
+                slots.push({ url: framedUrl, kind: "framed", label: "Cadre d'origine", deletable: true });
+              }
+              if (!creatingNew && selectedArtwork?.signature_image_url) {
+                slots.push({
+                  url: selectedArtwork.signature_image_url,
+                  kind: "signature",
+                  label: "Signature",
+                  deletable: true,
+                });
+              }
+              if (!creatingNew && selectedArtwork?.verso_image_url) {
+                slots.push({
+                  url: selectedArtwork.verso_image_url,
+                  kind: "verso",
+                  label: "Verso / Étiquette",
+                  deletable: true,
+                });
+              }
+              editExtraImages.forEach((u, idx) => {
+                slots.push({
+                  url: u,
+                  kind: "extra",
+                  label: `Vue ${idx + 2}`,
+                  extraIndex: idx,
+                  deletable: true,
+                });
+              });
+
+              return (
+                <div className="border border-[var(--border)] bg-[var(--surface-subtle)] p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink)]">
+                      Photos de la fiche officielle ({slots.length}) — cliquez sur une photo pour la retoucher
+                    </p>
+                    <label className="inline-flex min-h-[30px] cursor-pointer items-center gap-1.5 border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--ink)] hover:border-[var(--accent)] hover:text-[var(--accent)]">
+                      <Upload className="h-3 w-3" aria-hidden="true" />
+                      {uploadingExtra ? "Envoi…" : "+ Ajouter photo(s)"}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        disabled={uploadingExtra || editExtraImages.length >= 6}
+                        className="sr-only"
+                        onChange={(e) => handleUploadExtraPhotos(e.target.files)}
+                      />
+                    </label>
+                  </div>
+
+                  {slots.length === 0 ? (
+                    <p className="text-[11px] text-[var(--ink-muted)]">
+                      Aucune photo encore rattachée. Cliquez sur « Charger une photo locale » ou « + Ajouter photo(s) » pour commencer.
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2.5">
+                      {slots.map((slot) => {
+                        const isActive =
+                          editingSlot?.kind === slot.kind &&
+                          editingSlot?.extraIndex === slot.extraIndex &&
+                          sourcePreviewUrl === slot.url;
+                        return (
+                          <div
+                            key={`${slot.kind}-${slot.extraIndex ?? 0}-${slot.url.slice(-12)}`}
+                            className={`relative flex w-28 flex-col overflow-hidden border bg-[var(--surface)] transition ${
+                              isActive ? "border-[var(--accent)] ring-1 ring-[var(--accent)]" : "border-[var(--border-strong)]"
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleLoadSlotIntoStudio(slot.url, slot)}
+                              className="flex flex-col text-left"
+                            >
+                              <div className="h-20 w-full bg-[var(--surface-subtle)]">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img src={slot.url} alt={slot.label} className="h-full w-full object-cover" />
+                              </div>
+                              <span className="truncate px-1.5 py-1 text-[10px] font-semibold text-[var(--ink)]">
+                                {slot.label}
+                              </span>
+                            </button>
+                            {slot.deletable && (
+                              <button
+                                type="button"
+                                title="Retirer de la fiche officielle"
+                                aria-label={`Retirer ${slot.label}`}
+                                onClick={() => handleDeleteGallerySlot(slot.kind as "framed" | "signature" | "verso" | "extra", slot.extraIndex)}
+                                className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center bg-black/70 text-[11px] font-bold text-white hover:bg-red-600"
+                              >
+                                ×
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* Before / After Viewport */}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div className="space-y-2">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ink-muted)]">
-                  1. Image source (originale)
+                  1. Image source {editingSlot ? `— ${editingSlot.label}` : "(originale)"}
                 </p>
                 <div className="flex aspect-[4/3] items-center justify-center overflow-hidden border border-[var(--border)] bg-[var(--surface-subtle)] p-2">
                   {sourcePreviewUrl ? (
@@ -1575,9 +1794,9 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
               </div>
             </details>
 
-            {/* Save / Stage / Chain / Download Actions */}
+            {/* Save / Publish / Replace / Chain / Download Actions */}
             {(resultDataUrl || sourcePreviewUrl) && (
-              <div className="flex flex-wrap items-center gap-2.5 border-t border-[var(--border)] pt-4">
+              <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-4">
                 {resultDataUrl && (
                   <button
                     type="button"
@@ -1592,28 +1811,62 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
                   type="button"
                   disabled={Boolean(savingTarget)}
                   onClick={() => handleAssignOptimizedImage("canvas")}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 bg-emerald-700 px-3.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-white transition hover:bg-emerald-800 disabled:opacity-50"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 bg-emerald-700 px-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-white transition hover:bg-emerald-800 disabled:opacity-50"
                 >
                   <Check className="h-3.5 w-3.5" aria-hidden="true" />
                   {savingTarget === "canvas"
-                    ? "Enregistrement…"
+                    ? "Publication…"
                     : creatingNew || !selectedArtwork
                       ? "Assigner → Toile seule"
-                      : "Enregistrer → Toile seule (catalogue)"}
+                      : "Publier → Toile seule"}
                 </button>
                 <button
                   type="button"
                   disabled={Boolean(savingTarget)}
                   onClick={() => handleAssignOptimizedImage("framed")}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 border border-emerald-700 bg-emerald-700/10 px-3.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-emerald-800 transition hover:bg-emerald-700 hover:text-white disabled:opacity-50"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 border border-emerald-700 bg-emerald-700/10 px-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-emerald-800 transition hover:bg-emerald-700 hover:text-white disabled:opacity-50"
                 >
                   <Frame className="h-3.5 w-3.5" aria-hidden="true" />
                   {savingTarget === "framed"
-                    ? "Enregistrement…"
+                    ? "Publication…"
                     : creatingNew || !selectedArtwork
                       ? "Assigner → Cadre d'origine"
-                      : "Enregistrer → Photo avec cadre d'origine"}
+                      : "Publier → Cadre d'origine"}
                 </button>
+                {editingSlot && (editingSlot.kind === "extra" || editingSlot.kind === "signature" || editingSlot.kind === "verso") && (
+                  <button
+                    type="button"
+                    disabled={Boolean(savingTarget)}
+                    onClick={() =>
+                      handleAssignOptimizedImage(
+                        editingSlot.kind === "extra"
+                          ? "extra_replace"
+                          : editingSlot.kind === "signature"
+                            ? "signature"
+                            : "verso"
+                      )
+                    }
+                    className="inline-flex min-h-[40px] items-center gap-1.5 border border-[var(--accent)] bg-[var(--accent-soft)] px-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--accent)] transition hover:bg-[var(--accent)] hover:text-white disabled:opacity-50"
+                  >
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    {savingTarget === "extra_replace" || savingTarget === "signature" || savingTarget === "verso"
+                      ? "Mise à jour…"
+                      : `Remplacer « ${editingSlot.label} »`}
+                  </button>
+                )}
+                {editExtraImages.length < 6 && (
+                  <button
+                    type="button"
+                    disabled={Boolean(savingTarget)}
+                    onClick={() => handleAssignOptimizedImage("extra_add")}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 border border-[var(--ink)] bg-transparent px-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--ink)] transition hover:bg-[var(--ink)] hover:text-[var(--bg)] disabled:opacity-50"
+                  >
+                    <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                    {savingTarget === "extra_add"
+                      ? "Ajout…"
+                      : "+ Publier comme vue additionnelle"}
+                  </button>
+                )}
                 {resultDataUrl && (
                   <a
                     href={resultDataUrl}
