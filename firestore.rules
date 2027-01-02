@@ -42,6 +42,8 @@ rules_version = '2';
 //   - medium_fr: string (required, 1..160 chars) - Medium (FR)
 //   - medium_en: string (optional, 0..160 chars) - Medium (EN)
 //   - dimensions_cm: string (required, 1..80 chars) - Dimensions
+//   - framed_dimensions: string (optional, 0..80 chars) - Overall framed dimensions in inches (e.g. "29 × 35 po")
+//   - frame_composition: string (optional, 0..160 chars) - Frame material/composition (e.g. "Bois massif doré à la feuille d'or")
 //   - prix_cad: number (required, > 0 && <= 10000000) - Price in CAD
 //   - region_qc: string (optional, 0..120 chars) - Quebec region
 //   - provenance_fr: string (optional, 0..240 chars) - Provenance (FR)
@@ -55,6 +57,7 @@ rules_version = '2';
 //   - framed_image_url: string (optional, <= 160 chars, pattern '^/api/media/artworks/[a-f0-9]{32}[.]jpg$') - Cleaned photo of the artwork with its original frame
 //   - verso_image_url: string (optional, <= 160 chars, pattern '^/api/media/artworks/[a-f0-9]{32}[.]jpg$') - Photo of the verso (back) of the artwork
 //   - signature_image_url: string (optional, <= 160 chars, pattern '^/api/media/artworks/[a-f0-9]{32}[.]jpg$') - Close-up photo of the artist signature
+//   - extra_images: list<string> (optional, 0..6 items, each <= 160 chars matching '^/api/media/artworks/[a-f0-9]{32}[.]jpg$') - Additional artwork detail photo paths
 //   - has_original_frame: bool (optional) - Indicates whether the artwork is sold with its original frame included
 //   - source_b2b: bool (optional, true restricted to isB2BAdmin(), immutable for non-admin owners) - Originated from B2B inventory
 //   - createdAt: string (required, immutable, ISO 8601, <= 64 chars)
@@ -161,6 +164,23 @@ service cloud.firestore {
              dateStr.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})?$');
     }
 
+    function isValidMediaUrl(val) {
+      return val is string &&
+             val.size() <= 160 &&
+             val.matches('^/api/media/artworks/[a-f0-9]{32}[.]jpg$');
+    }
+
+    function isValidExtraImages(val) {
+      return val is list &&
+             val.size() <= 6 &&
+             (val.size() <= 0 || isValidMediaUrl(val[0])) &&
+             (val.size() <= 1 || isValidMediaUrl(val[1])) &&
+             (val.size() <= 2 || isValidMediaUrl(val[2])) &&
+             (val.size() <= 3 || isValidMediaUrl(val[3])) &&
+             (val.size() <= 4 || isValidMediaUrl(val[4])) &&
+             (val.size() <= 5 || isValidMediaUrl(val[5]));
+    }
+
     // ===============================================================
     // Domain Validators
     // ===============================================================
@@ -181,6 +201,8 @@ service cloud.firestore {
                'medium_fr',
                'medium_en',
                'dimensions_cm',
+               'framed_dimensions',
+               'frame_composition',
                'prix_cad',
                'region_qc',
                'provenance_fr',
@@ -194,6 +216,7 @@ service cloud.firestore {
                'framed_image_url',
                'verso_image_url',
                'signature_image_url',
+               'extra_images',
                'has_original_frame',
                'source_b2b',
                'createdAt'
@@ -241,6 +264,8 @@ service cloud.firestore {
              validStringLength(data.medium_fr, 1, 160) &&
              isValidOptionalString(data, 'medium_en', 0, 160) &&
              validStringLength(data.dimensions_cm, 1, 80) &&
+             isValidOptionalString(data, 'framed_dimensions', 0, 80) &&
+             isValidOptionalString(data, 'frame_composition', 0, 160) &&
              data.prix_cad is number &&
              data.prix_cad > 0 &&
              data.prix_cad <= 10000000 &&
@@ -261,22 +286,11 @@ service cloud.firestore {
               (data.categorie is string &&
                data.categorie in ['paysage', 'abstrait', 'contemporain', 'sculpture', 'patrimoine', 'autre'])) &&
              isValidOptionalString(data, 'image_key', 1, 64) &&
-             (!('image_url' in data) ||
-              (data.image_url is string &&
-               data.image_url.size() <= 160 &&
-               data.image_url.matches('^/api/media/artworks/[a-f0-9]{32}[.]jpg$'))) &&
-             (!('framed_image_url' in data) ||
-              (data.framed_image_url is string &&
-               data.framed_image_url.size() <= 160 &&
-               data.framed_image_url.matches('^/api/media/artworks/[a-f0-9]{32}[.]jpg$'))) &&
-             (!('verso_image_url' in data) ||
-              (data.verso_image_url is string &&
-               data.verso_image_url.size() <= 160 &&
-               data.verso_image_url.matches('^/api/media/artworks/[a-f0-9]{32}[.]jpg$'))) &&
-             (!('signature_image_url' in data) ||
-              (data.signature_image_url is string &&
-               data.signature_image_url.size() <= 160 &&
-               data.signature_image_url.matches('^/api/media/artworks/[a-f0-9]{32}[.]jpg$'))) &&
+             (!('image_url' in data) || isValidMediaUrl(data.image_url)) &&
+             (!('framed_image_url' in data) || isValidMediaUrl(data.framed_image_url)) &&
+             (!('verso_image_url' in data) || isValidMediaUrl(data.verso_image_url)) &&
+             (!('signature_image_url' in data) || isValidMediaUrl(data.signature_image_url)) &&
+             (!('extra_images' in data) || isValidExtraImages(data.extra_images)) &&
              (!('has_original_frame' in data) ||
               data.has_original_frame is bool) &&
              (!('source_b2b' in data) ||

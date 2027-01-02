@@ -160,8 +160,18 @@ async function fetchPublicArtwork(id: string): Promise<Artwork | null> {
           image_key: String(readFsVal(f.image_key) || "charlevoix"),
           image_url: readFsVal(f.image_url) ? String(readFsVal(f.image_url)) : null,
           framed_image_url: readFsVal(f.framed_image_url) ? String(readFsVal(f.framed_image_url)) : null,
+          verso_image_url: readFsVal(f.verso_image_url) ? String(readFsVal(f.verso_image_url)) : null,
+          signature_image_url: readFsVal(f.signature_image_url) ? String(readFsVal(f.signature_image_url)) : null,
+          extra_images: Array.isArray(f.extra_images?.arrayValue?.values)
+            ? f.extra_images.arrayValue.values
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                .map((v: any) => readFsVal(v))
+                .filter((u: unknown): u is string => typeof u === "string" && u.length > 0)
+            : undefined,
           has_original_frame:
             f.has_original_frame !== undefined ? Boolean(readFsVal(f.has_original_frame)) : undefined,
+          framed_dimensions: readFsVal(f.framed_dimensions) ? String(readFsVal(f.framed_dimensions)) : undefined,
+          frame_composition: readFsVal(f.frame_composition) ? String(readFsVal(f.frame_composition)) : undefined,
           artist_status: readFsVal(f.artist_status) ? String(readFsVal(f.artist_status)) : undefined,
           artist_website: readFsVal(f.artist_website) ? String(readFsVal(f.artist_website)) : undefined,
           artist_catalog_ref: readFsVal(f.artist_catalog_ref)

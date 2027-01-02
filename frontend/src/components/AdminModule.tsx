@@ -130,6 +130,10 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
   const [editPrice, setEditPrice] = useState<string>("");
   const [editConfidence, setEditConfidence] = useState<string>("90");
   const [editHasFrame, setEditHasFrame] = useState<boolean>(true);
+  const [editFramedDims, setEditFramedDims] = useState<string>("");
+  const [editFrameComposition, setEditFrameComposition] = useState<string>("");
+  const [editExtraImages, setEditExtraImages] = useState<string[]>([]);
+  const [uploadingExtra, setUploadingExtra] = useState<boolean>(false);
   const [moderating, setModerating] = useState(false);
 
   // Staged dual photos for "Create New" mode (Toile seule + Cadre d'origine)
@@ -228,6 +232,9 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
     setEditPrice("");
     setEditConfidence("90");
     setEditHasFrame(true);
+    setEditFramedDims("");
+    setEditFrameComposition("");
+    setEditExtraImages([]);
     setStagedCanvasDataUrl(null);
     setStagedFramedDataUrl(null);
     setVisionResult(null);
@@ -253,6 +260,9 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
     setEditTitle("");
     setEditMedium("");
     setEditDims("");
+    setEditFramedDims("");
+    setEditFrameComposition("");
+    setEditExtraImages([]);
     setEditPrice("");
     setLocalUploadFile(null);
     setSourcePreviewUrl(null);
@@ -283,6 +293,84 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
     }
   };
 
+  const handleUploadExtraPhotos = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const remainingSlots = Math.max(0, 6 - editExtraImages.length);
+    if (remainingSlots === 0) {
+      setErrorMsg("Maximum 6 photos additionnelles par œuvre.");
+      return;
+    }
+    setUploadingExtra(true);
+    setErrorMsg("");
+    try {
+      const picked = Array.from(files).slice(0, remainingSlots);
+      const uploadedUrls: string[] = [];
+      for (const f of picked) {
+        const form = new FormData();
+        form.append("file", f);
+        const res = await fetch("/api/upload-artwork-photo", { method: "POST", body: form });
+        const data = await res.json().catch(() => ({}));
+        const url = data.imageUrl || data.image_url;
+        if (!res.ok || !url) throw new Error(data.detail || "Erreur téléversement photo additionnelle.");
+        uploadedUrls.push(String(url));
+      }
+      const nextList = [...editExtraImages, ...uploadedUrls].slice(0, 6);
+      setEditExtraImages(nextList);
+      if (selectedArtwork && !creatingNew) {
+        await updateDoc(doc(db, "artworks", selectedArtwork.id), { extra_images: nextList });
+      }
+      setStatusMsg(
+        `${uploadedUrls.length} photo(s) additionnelle(s) ajoutée(s) à la fiche (EXIF/GPS retirés).`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Erreur ajout photos");
+    } finally {
+      setUploadingExtra(false);
+    }
+  };
+
+  const handleRemoveExtraPhoto = async (urlToRemove: string) => {
+    const nextList = editExtraImages.filter((u) => u !== urlToRemove);
+    setEditExtraImages(nextList);
+    if (selectedArtwork && !creatingNew) {
+      try {
+        await updateDoc(doc(db, "artworks", selectedArtwork.id), { extra_images: nextList });
+        setStatusMsg("Photo additionnelle retirée de la fiche.");
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `artworks/${selectedArtwork.id}`);
+      }
+    }
+  };
+
+  const handleUploadDirectFramedPhoto = async (file: File | null) => {
+    if (!file) return;
+    setUploadingExtra(true);
+    setErrorMsg("");
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch("/api/upload-artwork-photo", { method: "POST", body: form });
+      const data = await res.json().catch(() => ({}));
+      const url = data.imageUrl || data.image_url;
+      if (!res.ok || !url) throw new Error(data.detail || "Erreur téléversement photo cadre d'origine.");
+      setEditHasFrame(true);
+      if (creatingNew || !selectedArtwork) {
+        setStagedFramedDataUrl(String(url));
+        setStatusMsg("Photo « Avec cadre d'origine » prête pour la publication !");
+      } else {
+        await updateDoc(doc(db, "artworks", selectedArtwork.id), {
+          framed_image_url: String(url),
+          has_original_frame: true,
+        });
+        setStatusMsg("Photo « Avec cadre d'origine » enregistrée sur la fiche !");
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Erreur photo cadre");
+    } finally {
+      setUploadingExtra(false);
+    }
+  };
+
   // Sync studio inputs whenever user picks an existing artwork from the queue
   useEffect(() => {
     if (!selectedArtwork) return;
@@ -295,6 +383,9 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
     setEditCategory(selectedArtwork.categorie || "contemporain");
     setEditMedium(selectedArtwork.medium_fr || "");
     setEditDims(selectedArtwork.dimensions_cm || "");
+    setEditFramedDims(selectedArtwork.framed_dimensions || "");
+    setEditFrameComposition(selectedArtwork.frame_composition || "");
+    setEditExtraImages(Array.isArray(selectedArtwork.extra_images) ? selectedArtwork.extra_images : []);
     setEditRegion(selectedArtwork.region_qc || "Québec, QC");
     setEditProvenance(selectedArtwork.provenance_fr || "");
     setEditPrice(String(selectedArtwork.prix_cad));
@@ -555,10 +646,14 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
 
       const canvasSource = stagedCanvasDataUrl || resultDataUrl || sourcePreviewUrl;
       if (canvasSource) {
-        canvasUrl = await uploadImageToGcs(canvasSource, `canvas-${Date.now()}.jpg`);
+        canvasUrl = canvasSource.startsWith("/api/media/")
+          ? canvasSource
+          : await uploadImageToGcs(canvasSource, `canvas-${Date.now()}.jpg`);
       }
       if (stagedFramedDataUrl) {
-        framedUrl = await uploadImageToGcs(stagedFramedDataUrl, `framed-${Date.now()}.jpg`);
+        framedUrl = stagedFramedDataUrl.startsWith("/api/media/")
+          ? stagedFramedDataUrl
+          : await uploadImageToGcs(stagedFramedDataUrl, `framed-${Date.now()}.jpg`);
       }
 
       const safeConf = Math.max(0, Math.min(100, Math.round(Number(editConfidence) || 90)));
@@ -585,6 +680,9 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
       };
       if (canvasUrl) payload.image_url = canvasUrl;
       if (framedUrl) payload.framed_image_url = framedUrl;
+      if (editFramedDims.trim()) payload.framed_dimensions = editFramedDims.trim().slice(0, 80);
+      if (editFrameComposition.trim()) payload.frame_composition = editFrameComposition.trim().slice(0, 160);
+      if (editExtraImages.length > 0) payload.extra_images = editExtraImages.slice(0, 6);
       if (editArtistStatus.trim()) payload.artist_status = editArtistStatus.trim().slice(0, 80);
       if (editArtistWebsite.trim() && /^https?:\/\//i.test(editArtistWebsite.trim())) {
         payload.artist_website = editArtistWebsite.trim().slice(0, 240);
@@ -716,6 +814,9 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
       prix_cad: Math.max(1, Math.min(10000000, Number(editPrice) || selectedArtwork?.prix_cad || 1000)),
       indice_confiance: Math.max(0, Math.min(100, Math.round(Number(editConfidence) || 85))),
       has_original_frame: editHasFrame,
+      framed_dimensions: editFramedDims.trim().slice(0, 80),
+      frame_composition: editFrameComposition.trim().slice(0, 160),
+      extra_images: editExtraImages.slice(0, 6),
       artist_status: editArtistStatus.trim().slice(0, 80),
       artist_catalog_ref: editArtistCatalogRef.trim().slice(0, 320),
     };
@@ -1073,9 +1174,25 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
                   type="text"
                   value={editDims}
                   onChange={(e) => setEditDims(e.target.value)}
-                  placeholder="Dimensions (ex. 21 × 27 po | Hors tout: 29 × 35 po)"
+                  placeholder="Grandeur de l'œuvre seule (ex. 21 × 27 po)"
                   className="min-h-[38px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
                 />
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <input
+                    type="text"
+                    value={editFramedDims}
+                    onChange={(e) => setEditFramedDims(e.target.value)}
+                    placeholder="Grandeur avec cadre (ex. 29 × 35 po)"
+                    className="min-h-[38px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
+                  />
+                  <input
+                    type="text"
+                    value={editFrameComposition}
+                    onChange={(e) => setEditFrameComposition(e.target.value)}
+                    placeholder="Composition du cadre (ex. Bois doré, métal argenté)"
+                    className="min-h-[38px] w-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-[var(--ink)]"
+                  />
+                </div>
                 <input
                   type="text"
                   value={editProvenance}
@@ -1145,6 +1262,67 @@ export default function AdminModule({ lang, user }: AdminModuleProps) {
                 />
                 <span>Vendue avec cadre d&apos;origine inclus</span>
               </label>
+
+              {/* Multi-Photo Manager (Original Frame + up to 6 Extra Photos) */}
+              <div className="space-y-2.5 border border-[var(--border)] bg-[var(--surface-subtle)] p-3 text-xs">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
+                  Photos additionnelles &amp; Cadre d&apos;origine ({editExtraImages.length}/6)
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <label className="inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 text-[11px] font-semibold text-[var(--ink)] hover:border-[var(--accent)]">
+                    <Frame className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+                    {uploadingExtra ? "Envoi…" : "+ Photo cadre d'origine"}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={uploadingExtra}
+                      className="sr-only"
+                      onChange={(e) => handleUploadDirectFramedPhoto(e.target.files?.[0] || null)}
+                    />
+                  </label>
+                  <label className="inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 text-[11px] font-semibold text-[var(--ink)] hover:border-[var(--accent)]">
+                    <Upload className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+                    {uploadingExtra ? "Envoi…" : "+ Photos (signature, verso, détails)"}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      disabled={uploadingExtra || editExtraImages.length >= 6}
+                      className="sr-only"
+                      onChange={(e) => handleUploadExtraPhotos(e.target.files)}
+                    />
+                  </label>
+                </div>
+                {editExtraImages.length > 0 && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {editExtraImages.map((imgUrl, idx) => (
+                      <div key={imgUrl} className="relative h-14 w-14 border border-[var(--border-strong)] bg-[var(--surface)]">
+                        <button
+                          type="button"
+                          title={`Ouvrir Vue ${idx + 2} dans Studio IA`}
+                          onClick={() => {
+                            setLocalUploadFile(null);
+                            setSourcePreviewUrl(imgUrl);
+                            setResultDataUrl(null);
+                          }}
+                          className="h-full w-full"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={imgUrl} alt={`Vue ${idx + 2}`} className="h-full w-full object-cover" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Retirer cette photo"
+                          onClick={() => handleRemoveExtraPhoto(imgUrl)}
+                          className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-red-600 text-[10px] font-bold text-white"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
 
               {/* Action Buttons */}
               {creatingNew ? (

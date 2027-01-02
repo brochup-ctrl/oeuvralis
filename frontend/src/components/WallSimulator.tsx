@@ -391,10 +391,19 @@ export default function WallSimulator({
                       className="sr-only"
                     />
                     <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-                    <span>
-                      {lang === "fr"
-                        ? "Cadre d'origine (inclus avec l'œuvre)"
-                        : "Original Frame (included with artwork)"}
+                    <span className="flex flex-col">
+                      <span>
+                        {lang === "fr"
+                          ? "Cadre d'origine (inclus avec l'œuvre)"
+                          : "Original Frame (included with artwork)"}
+                      </span>
+                      {(selectedArtwork.framed_dimensions || selectedArtwork.frame_composition) && (
+                        <span className="text-[10px] font-normal text-[var(--ink-muted)]">
+                          {[selectedArtwork.framed_dimensions, selectedArtwork.frame_composition]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      )}
                     </span>
                   </label>
                 )}
@@ -504,7 +513,13 @@ export default function WallSimulator({
             <span>
               {selectedArtwork.artiste} — <em className="normal-case font-serif-display text-sm text-[#f3efe8]">{selectedArtwork.titre}</em>
             </span>
-            <span className="tabular-nums">{selectedArtwork.dimensions_cm}</span>
+            <span className="tabular-nums">
+              {selectedArtwork.dimensions_cm}
+              {selectedArtwork.framed_dimensions
+                ? ` · ${lang === "fr" ? "Cadre" : "Framed"}: ${selectedArtwork.framed_dimensions}`
+                : ""}
+              {selectedArtwork.frame_composition ? ` (${selectedArtwork.frame_composition})` : ""}
+            </span>
           </div>
 
           <div

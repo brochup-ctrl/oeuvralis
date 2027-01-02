@@ -22,7 +22,10 @@ export interface Artwork {
   framed_image_url?: string | null;
   verso_image_url?: string | null;
   signature_image_url?: string | null;
+  extra_images?: string[];
   has_original_frame?: boolean;
+  framed_dimensions?: string;
+  frame_composition?: string;
   artist_status?: string;
   artist_website?: string;
   artist_catalog_ref?: string;
@@ -137,4 +140,37 @@ export function getArtworkImageSrc(artwork: Artwork): string {
     vieuxport: "/images/vieuxport.jpg",
   };
   return map[artwork.image_key] || "/images/charlevoix.jpg";
+}
+
+export interface ArtworkGalleryItem {
+  url: string;
+  label_fr: string;
+  label_en: string;
+  kind: "canvas" | "framed" | "signature" | "verso" | "extra";
+}
+
+export function getArtworkGallery(artwork: Artwork): ArtworkGalleryItem[] {
+  const items: ArtworkGalleryItem[] = [];
+  const seen = new Set<string>();
+  const push = (
+    url: string | null | undefined,
+    label_fr: string,
+    label_en: string,
+    kind: ArtworkGalleryItem["kind"]
+  ) => {
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    items.push({ url, label_fr, label_en, kind });
+  };
+
+  push(getArtworkImageSrc(artwork), "Toile seule", "Canvas Only", "canvas");
+  push(artwork.framed_image_url, "Avec cadre d'origine", "Original Frame", "framed");
+  push(artwork.signature_image_url, "Signature", "Signature", "signature");
+  push(artwork.verso_image_url, "Verso / Étiquette", "Back / Label", "verso");
+  if (Array.isArray(artwork.extra_images)) {
+    artwork.extra_images.forEach((u, idx) => {
+      push(u, `Vue ${idx + 2}`, `View ${idx + 2}`, "extra");
+    });
+  }
+  return items;
 }

@@ -12,7 +12,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { formatCAD } from "@/lib/i18n";
-import { Artwork, getArtworkImageSrc } from "@/lib/types";
+import { Artwork, getArtworkGallery } from "@/lib/types";
 import EscrowDialog from "./EscrowDialog";
 
 interface ArtworkDetailClientProps {
@@ -20,15 +20,14 @@ interface ArtworkDetailClientProps {
 }
 
 export default function ArtworkDetailClient({ artwork }: ArtworkDetailClientProps) {
-  const [viewingFramed, setViewingFramed] = useState(false);
+  const gallery = getArtworkGallery(artwork);
+  const [activePhotoIdx, setActivePhotoIdx] = useState(0);
   const [copied, setCopied] = useState(false);
   const [escrowOpen, setEscrowOpen] = useState(false);
 
   const isSold = artwork.status === "sold";
-  const displaySrc =
-    viewingFramed && artwork.framed_image_url
-      ? artwork.framed_image_url
-      : getArtworkImageSrc(artwork);
+  const currentPhoto = gallery[activePhotoIdx] || gallery[0];
+  const displaySrc = currentPhoto?.url || "/images/charlevoix.jpg";
 
   const handleCopyLink = async () => {
     try {
@@ -68,38 +67,32 @@ export default function ArtworkDetailClient({ artwork }: ArtworkDetailClientProp
 
       <main className="mx-auto max-w-[1280px] px-5 py-10 sm:px-8">
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-[1.15fr_0.85fr]">
-          {/* Museum Wall Image + Canvas / Original Frame Switcher */}
+          {/* Museum Wall Image + Multi-Photo Gallery Switcher */}
           <div className="flex flex-col items-center justify-center gap-5 border border-[var(--border)] bg-[var(--surface-subtle)] p-6 sm:p-10">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={displaySrc}
-              alt={`${artwork.titre} — ${artwork.artiste}`}
-              className="max-h-[580px] w-full object-contain shadow-xl"
+              alt={`${artwork.titre} — ${artwork.artiste} (${currentPhoto?.label_fr || ""})`}
+              className="max-h-[560px] w-full object-contain shadow-xl"
             />
-            {artwork.framed_image_url && (
-              <div className="inline-flex border border-[var(--border-strong)] bg-[var(--surface)] p-1 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setViewingFramed(false)}
-                  className={`px-4 py-2 font-semibold uppercase tracking-[0.1em] transition ${
-                    !viewingFramed
-                      ? "bg-[var(--ink)] text-[var(--bg)]"
-                      : "text-[var(--ink-secondary)] hover:text-[var(--ink)]"
-                  }`}
-                >
-                  Toile seule
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewingFramed(true)}
-                  className={`px-4 py-2 font-semibold uppercase tracking-[0.1em] transition ${
-                    viewingFramed
-                      ? "bg-[var(--ink)] text-[var(--bg)]"
-                      : "text-[var(--ink-secondary)] hover:text-[var(--ink)]"
-                  }`}
-                >
-                  Avec cadre d&apos;origine
-                </button>
+            {gallery.length > 1 && (
+              <div className="flex w-full flex-wrap items-center justify-center gap-2">
+                {gallery.map((item, idx) => (
+                  <button
+                    key={item.url}
+                    type="button"
+                    onClick={() => setActivePhotoIdx(idx)}
+                    className={`flex items-center gap-2 border p-1.5 pr-3 text-[11px] font-semibold uppercase tracking-[0.08em] transition ${
+                      idx === activePhotoIdx
+                        ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--bg)]"
+                        : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--ink)]"
+                    }`}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={item.url} alt="" className="h-9 w-9 object-cover" />
+                    <span>{item.label_fr}</span>
+                  </button>
+                ))}
               </div>
             )}
           </div>
@@ -130,7 +123,7 @@ export default function ArtworkDetailClient({ artwork }: ArtworkDetailClientProp
                   <dd className="text-right font-medium text-[var(--ink)]">{artwork.medium_fr}</dd>
                 </div>
                 <div className="flex justify-between gap-4">
-                  <dt className="text-[var(--ink-muted)]">Dimensions</dt>
+                  <dt className="text-[var(--ink-muted)]">Grandeur de l&apos;œuvre</dt>
                   <dd className="text-right font-medium text-[var(--ink)]">{artwork.dimensions_cm}</dd>
                 </div>
                 <div className="flex justify-between gap-4">
@@ -141,6 +134,18 @@ export default function ArtworkDetailClient({ artwork }: ArtworkDetailClientProp
                       : "Vendue sans cadre"}
                   </dd>
                 </div>
+                {artwork.framed_dimensions && (
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-[var(--ink-muted)]">Grandeur avec cadre</dt>
+                    <dd className="text-right font-medium text-[var(--ink)]">{artwork.framed_dimensions}</dd>
+                  </div>
+                )}
+                {artwork.frame_composition && (
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-[var(--ink-muted)]">Composition du cadre</dt>
+                    <dd className="text-right font-medium text-[var(--ink)]">{artwork.frame_composition}</dd>
+                  </div>
+                )}
                 <div className="flex justify-between gap-4">
                   <dt className="text-[var(--ink-muted)]">Localisation</dt>
                   <dd className="text-right font-medium text-[var(--ink)]">{artwork.region_qc}</dd>

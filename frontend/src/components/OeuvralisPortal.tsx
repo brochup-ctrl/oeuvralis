@@ -39,6 +39,7 @@ import {
   B2BInventoryItem,
   Lang,
   PortalTab,
+  getArtworkGallery,
   getArtworkImageSrc,
 } from "@/lib/types";
 import WallSimulator from "./WallSimulator";
@@ -164,7 +165,7 @@ export default function OeuvralisPortal() {
   const [artworks, setArtworks] = useState<Artwork[]>(CURATED_ARTWORKS);
   const [selectedArtwork, setSelectedArtwork] = useState<Artwork>(CURATED_ARTWORKS[0]);
   const [quickViewArtwork, setQuickViewArtwork] = useState<Artwork | null>(null);
-  const [viewingFramed, setViewingFramed] = useState<boolean>(false);
+  const [activeGalleryIdx, setActiveGalleryIdx] = useState<number>(0);
   const [escrowArtwork, setEscrowArtwork] = useState<Artwork | null>(null);
   const [submitOpen, setSubmitOpen] = useState<boolean>(false);
   const [saleDraft, setSaleDraft] = useState<ArtworkSaleDraft | null>(null);
@@ -814,46 +815,38 @@ export default function OeuvralisPortal() {
         aria-labelledby={`${uid}-qv-title`}
         onClose={() => {
           setQuickViewArtwork(null);
-          setViewingFramed(false);
+          setActiveGalleryIdx(0);
         }}
-        style={{ maxWidth: "min(94vw, 900px)" }}
+        style={{ maxWidth: "min(94vw, 920px)" }}
       >
-        {quickViewArtwork && (
+        {quickViewArtwork && (() => {
+          const gallery = getArtworkGallery(quickViewArtwork);
+          const currentImg = gallery[activeGalleryIdx] || gallery[0];
+          return (
           <div className="grid grid-cols-1 md:grid-cols-[1.1fr_0.9fr]">
             <div className="flex flex-col items-center justify-center gap-4 bg-[var(--surface-subtle)] p-6 sm:p-8">
               <img
-                src={
-                  viewingFramed && quickViewArtwork.framed_image_url
-                    ? quickViewArtwork.framed_image_url
-                    : getArtworkImageSrc(quickViewArtwork)
-                }
+                src={currentImg?.url || getArtworkImageSrc(quickViewArtwork)}
                 alt={`${quickViewArtwork.titre} — ${quickViewArtwork.artiste}`}
-                className="max-h-[440px] w-full object-contain shadow-lg"
+                className="max-h-[430px] w-full object-contain shadow-lg"
               />
-              {quickViewArtwork.framed_image_url && (
-                <div className="inline-flex border border-[var(--border-strong)] bg-[var(--surface)] p-1 text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => setViewingFramed(false)}
-                    className={`px-3 py-1.5 font-semibold uppercase tracking-[0.1em] transition ${
-                      !viewingFramed
-                        ? "bg-[var(--ink)] text-[var(--bg)]"
-                        : "text-[var(--ink-secondary)] hover:text-[var(--ink)]"
-                    }`}
-                  >
-                    {lang === "fr" ? "Toile seule" : "Canvas Only"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setViewingFramed(true)}
-                    className={`px-3 py-1.5 font-semibold uppercase tracking-[0.1em] transition ${
-                      viewingFramed
-                        ? "bg-[var(--ink)] text-[var(--bg)]"
-                        : "text-[var(--ink-secondary)] hover:text-[var(--ink)]"
-                    }`}
-                  >
-                    {lang === "fr" ? "Avec cadre d'origine" : "Original Frame"}
-                  </button>
+              {gallery.length > 1 && (
+                <div className="flex w-full flex-wrap items-center justify-center gap-1.5">
+                  {gallery.map((gItem, idx) => (
+                    <button
+                      key={gItem.url}
+                      type="button"
+                      onClick={() => setActiveGalleryIdx(idx)}
+                      className={`flex items-center gap-1.5 border p-1 pr-2.5 text-[10px] font-semibold uppercase tracking-[0.08em] transition ${
+                        idx === activeGalleryIdx
+                          ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--bg)]"
+                          : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--ink)]"
+                      }`}
+                    >
+                      <img src={gItem.url} alt="" className="h-7 w-7 object-cover" />
+                      <span>{lang === "fr" ? gItem.label_fr : gItem.label_en}</span>
+                    </button>
+                  ))}
                 </div>
               )}
             </div>
@@ -891,7 +884,9 @@ export default function OeuvralisPortal() {
                     </dd>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <dt className="text-[var(--ink-muted)]">{lang === "fr" ? "Dimensions" : "Dimensions"}</dt>
+                    <dt className="text-[var(--ink-muted)]">
+                      {lang === "fr" ? "Grandeur de l'œuvre" : "Artwork Size"}
+                    </dt>
                     <dd className="text-right font-medium text-[var(--ink)]">{quickViewArtwork.dimensions_cm}</dd>
                   </div>
                   <div className="flex justify-between gap-4">
@@ -906,6 +901,26 @@ export default function OeuvralisPortal() {
                           : "Sold unframed"}
                     </dd>
                   </div>
+                  {quickViewArtwork.framed_dimensions && (
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-[var(--ink-muted)]">
+                        {lang === "fr" ? "Grandeur avec cadre" : "Framed Size"}
+                      </dt>
+                      <dd className="text-right font-medium text-[var(--ink)]">
+                        {quickViewArtwork.framed_dimensions}
+                      </dd>
+                    </div>
+                  )}
+                  {quickViewArtwork.frame_composition && (
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-[var(--ink-muted)]">
+                        {lang === "fr" ? "Composition du cadre" : "Frame Composition"}
+                      </dt>
+                      <dd className="text-right font-medium text-[var(--ink)]">
+                        {quickViewArtwork.frame_composition}
+                      </dd>
+                    </div>
+                  )}
                   <div className="flex justify-between gap-4">
                     <dt className="text-[var(--ink-muted)]">{lang === "fr" ? "Provenance" : "Provenance"}</dt>
                     <dd className="text-right font-medium text-[var(--ink)]">
@@ -1023,7 +1038,8 @@ export default function OeuvralisPortal() {
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
       </dialog>
 
       {/* Comment ça marche · Authenticité & Retours (Québec) Native <dialog> */}
